@@ -6,8 +6,11 @@ import static org.junit.Assert.*;
 import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 
@@ -16,6 +19,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
@@ -23,6 +27,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -129,6 +134,37 @@ public final class AdaptiveUiTest {
             assertTrue(virtual.get() < 60);
             System.out.println("Logical browse workload, 1,000 rows: eager=" + eagerCount
                     + " boundInitially=" + mounted + " boundAfterJump=" + virtual.get());
+        }
+    }
+
+    @Test @Config(sdk = 27, qualifiers = "w1024dp-h600dp-land-mdpi")
+    public void motionShortcutStaysVisibleAndOpensTheControlsOnApi27() {
+        AppSettings prefs = new AppSettings(RuntimeEnvironment.getApplication());
+        prefs.set("performance", "ULTRA_LITE");
+        Bundle state = new Bundle();
+        state.putString("page", "Account");
+        state.putString("settingsTab", "Appearance");
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).create(state).visible()) {
+            layout(controller.get().getWindow().getDecorView(), 1024, 600);
+            View root = controller.get().findViewById(android.R.id.content);
+            View shortcut = text(root, "Motion & visualizer");
+            assertNotNull(shortcut);
+            assertTrue("Shortcut initially visible", shortcut.getGlobalVisibleRect(new Rect()));
+            View animation = described(root, "Animate browser background");
+            assertTrue(animation instanceof Switch);
+            assertTrue(described(root, "Music pulse") instanceof Switch);
+            assertTrue(described(root, "Audio visualizer") instanceof Switch);
+
+            View scroller = (View) animation.getParent();
+            while (!(scroller instanceof ScrollView)) scroller = (View) scroller.getParent();
+            assertTrue(shortcut.performClick());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+            scroller.computeScroll();
+            assertTrue("Shortcut scrolled the settings pane", scroller.getScrollY() > 0);
+            assertTrue("Animation toggle is in view after jumping", animation.getGlobalVisibleRect(new Rect()));
+            assertTrue("Shortcut remains pinned after jumping", shortcut.getGlobalVisibleRect(new Rect()));
+            animation.performClick();
+            assertTrue(prefs.flag("animatedBrowser", false));
         }
     }
 

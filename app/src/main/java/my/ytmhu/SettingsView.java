@@ -25,6 +25,7 @@ import java.util.function.IntFunction;
 
 final class SettingsView extends LinearLayout {
     static final String[] TABS = {"Account", "Playback", "Lyrics", "Appearance", "Connections", "Performance", "General", "Keyboard shortcuts", "About"};
+    private static final String MOTION_SECTION = "Motion & visualizer";
 
     interface Host {
         String accountLabel();
@@ -47,6 +48,7 @@ final class SettingsView extends LinearLayout {
     private final int ink, muted, surface, accent;
     private final Typeface font;
     private final Appearance appearance;
+    private final LinearLayout appearanceShortcuts;
     private final LinearLayout navigation, contents;
     private final Viewport viewport;
     private final EditText search;
@@ -56,7 +58,7 @@ final class SettingsView extends LinearLayout {
     private final ScrollView scroller;
     private String tab, filter = "";
     private Button equalizerPreset;
-    private View themeAnchor, iconAnchor;
+    private View motionAnchor, themeAnchor, iconAnchor;
 
     private static final class Entry {
         final String tab, section, title, detail;
@@ -138,12 +140,26 @@ final class SettingsView extends LinearLayout {
             search.setVisibility(View.GONE);
         }
 
+        LinearLayout body = column();
+        appearanceShortcuts = new LinearLayout(context);
+        Button motion = button(MOTION_SECTION);
+        motion.setOnClickListener(view -> jumpTo(motionAnchor));
+        Button themes = button("Themes");
+        themes.setOnClickListener(view -> jumpTo(themeAnchor));
+        Button icons = button("App icon");
+        icons.setOnClickListener(view -> jumpTo(iconAnchor));
+        addGalleryTile(appearanceShortcuts, motion);
+        addGalleryTile(appearanceShortcuts, themes);
+        addGalleryTile(appearanceShortcuts, icons);
+        body.addView(appearanceShortcuts, new LayoutParams(-1, -2));
+
         contents = column();
         contents.setPadding(0, 0, dp(3), dp(12));
         scroller = new ScrollView(context);
         scroller.addView(contents);
-        if (viewport.splitSettings) addView(scroller, new LayoutParams(0, -1, 1));
-        else addView(scroller, new LayoutParams(-1, 0, 1));
+        body.addView(scroller, new LayoutParams(-1, 0, 1));
+        if (viewport.splitSettings) addView(body, new LayoutParams(0, -1, 1));
+        else addView(body, new LayoutParams(-1, 0, 1));
         defineControls();
         showNav();
         render();
@@ -273,14 +289,14 @@ final class SettingsView extends LinearLayout {
         toggle("Appearance", "Background", "Cover colours", "Tint Now Playing using the current album art.", "coverColors", true);
         toggle("Appearance", "Background", "Dim bright covers", "Reduce bright artwork behind lyrics and text.", "dimBright", true);
         range("Appearance", "Background", "Background brightness", null, "brightness", 100, 35, 130, 5, value -> value + "%");
-        toggle("Appearance", "Background", "Animate browser background", "Compatible themes move their cover colours during playback.",
+        toggle("Appearance", MOTION_SECTION, "Animate browser background", "Compatible themes move their cover colours during playback.",
                 "animatedBrowser", false);
-        range("Appearance", "Background", "Background animation speed", null, "browserBackgroundSpeed", 100, 50, 200, 10,
+        range("Appearance", MOTION_SECTION, "Background animation speed", null, "browserBackgroundSpeed", 100, 50, 200, 10,
                 value -> value + "%");
-        toggle("Appearance", "Background", "Music pulse", "Use playback bass levels to move and brighten compatible backgrounds.",
+        toggle("Appearance", MOTION_SECTION, "Music pulse", "Use playback bass levels to move and brighten compatible backgrounds.",
                 "musicPulse", false);
-        range("Appearance", "Background", "Music pulse intensity", null, "pulseStrength", 50, 0, 100, 10, value -> value + "%");
-        toggle("Appearance", "Background", "Audio visualizer", "Show frequency bands from the current playback session on browse pages.",
+        range("Appearance", MOTION_SECTION, "Music pulse intensity", null, "pulseStrength", 50, 0, 100, 10, value -> value + "%");
+        toggle("Appearance", MOTION_SECTION, "Audio visualizer", "Show frequency bands from the current playback session on browse pages.",
                 "browserSpectrum", false);
         choice("Appearance", "Appearance", "Font", null, "font", "system",
                 new String[]{"System", "Inter", "DM Sans", "Figtree"}, new String[]{"system", "Inter", "DMSans", "Figtree"});
@@ -330,7 +346,7 @@ final class SettingsView extends LinearLayout {
         action("Keyboard shortcuts", "Navigation", "Ctrl + F", "Focus music search.", null, "");
         action("Keyboard shortcuts", "Navigation", "Esc", "Close Now Playing or return to Home.", null, "");
 
-        action("About", "Updates", "Check now", "Check GitHub for a newer Android APK. Updates are installed through Android.", "Check", "updates");
+        action("About", "Updates", "Check now", "Check the stable Android channel on GitHub. Experiment builds use their own download links.", "Check", "updates");
         action("About", "Updates", "What’s new in " + BuildVersion.VERSION,
                 "Contextual Japanese readings, clearer lyric layers and an optional Cloud Translation fallback.", null, "");
         action("About", "About", "YTM Head Unit " + BuildVersion.VERSION, "Android port of parts of ytm-rs. Android API 27 and newer.", null, "");
@@ -425,18 +441,10 @@ final class SettingsView extends LinearLayout {
         effectiveProfile = null;
         deviceDetails = null;
         scroller.scrollTo(0, 0);
+        motionAnchor = null;
         themeAnchor = null;
         iconAnchor = null;
-        if (filter.isEmpty() && "Appearance".equals(tab)) {
-            LinearLayout shortcuts = new LinearLayout(getContext());
-            Button themes = button("Themes");
-            themes.setOnClickListener(view -> jumpTo(themeAnchor));
-            Button icons = button("App icon");
-            icons.setOnClickListener(view -> jumpTo(iconAnchor));
-            addGalleryTile(shortcuts, themes);
-            addGalleryTile(shortcuts, icons);
-            contents.addView(shortcuts, new LayoutParams(-1, -2));
-        }
+        appearanceShortcuts.setVisibility(filter.isEmpty() && "Appearance".equals(tab) ? View.VISIBLE : View.GONE);
         String last = "";
         for (Entry entry : entries) {
             String fullText = (entry.tab + " " + entry.section + " " + entry.title + " " + entry.detail).toLowerCase(Locale.ROOT);
@@ -446,6 +454,7 @@ final class SettingsView extends LinearLayout {
             if (!group.equals(last)) {
                 View heading = label(group, viewport.sectionSp, ink, true);
                 contents.addView(heading);
+                if ("Appearance".equals(entry.tab) && MOTION_SECTION.equals(entry.section)) motionAnchor = heading;
                 if ("Appearance".equals(entry.tab) && "Themes".equals(entry.section)) themeAnchor = heading;
                 if ("Appearance".equals(entry.tab) && "App icon".equals(entry.section)) iconAnchor = heading;
             }

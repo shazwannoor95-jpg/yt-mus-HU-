@@ -536,3 +536,11 @@ The pinned Windows `ui/nowplaying.rs::song_video_switch` is the UI reference for
 The upstream installer inspection from REA and Craft Anything and the desktop runtime recordings remain the reference for the original. The in-app selector is a new UI entry point, with the existing local and catalog delivery behavior.
 
 131 host tests passed, including the API 27 selector visibility, minimum touch height and preservation of Song on an unavailable display. REA, Craft Anything, AAPT and apksigner confirmed the APK archive, API 27 and matching signer. APK is 15,617,790 bytes, SHA-256 `bcaa01d56787890d356b8c26fdc65bee986700022ae371a8491f154ae54cc197`. Physical-device verification is pending.
+
+## 0.4.53 Catalog lookup without login
+
+The upstream `ytm.rs::has_video`, `searched_video` and `backend.rs::music_video` paths distinguish an existing video from a song that needs a lookup. Android carries an explicitly typed provider video ID through browse cards, the queue and saved queue state. The catalog action uses that ID directly without network discovery. For a song, an existing signed-in session can supply a declared pair. Otherwise a separate signed-out request checks the first five parsed video hits. It requires an official video type, matching normalized title and artist IDs, and a plausible duration. Ambiguous results are rejected. This conservative matcher does not copy all of the desktop title heuristics or infer a timeline from the search.
+
+The Song/Video selector can launch the official YouTube Music URL through the existing handoff. Native in-app catalog delivery and live verification remain separate. The existing display checks remain in effect. Google authentication and the lyrics engine remain under their locks.
+
+132 host tests passed, including API 27 anonymous catalog matching and existing auth and lyrics regressions. REA, Craft Anything, AAPT and apksigner verified the 15917647-byte APK, API 27 minimum and the existing signer. SHA-256 `dc34561bd17da71429ed8ed91a7678f9a6892952114bf1a2ca405d0e371dfb07`.

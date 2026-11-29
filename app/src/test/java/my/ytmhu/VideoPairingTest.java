@@ -46,6 +46,25 @@ public final class VideoPairingTest {
         assertFalse(offset.fitsSharedClock(24_000, 24_927));
     }
 
+    @Test public void anonymousSearchAcceptsOfficialSameRecordingAndRejectsAmbiguity() throws Exception {
+        MusicApi.Track song = song();
+        MusicApi.Track verified = new MusicApi.Track(VIDEO, "Song (Official Music Video)", "Artist", "", ARTIST)
+                .withVideoMetadata(VideoCatalog.OFFICIAL, 210);
+        MusicApi.Track live = new MusicApi.Track("09876543210", "Song (Live)", "Artist", "", ARTIST)
+                .withVideoMetadata(VideoCatalog.OFFICIAL, 210);
+        MusicApi.Track otherArtist = new MusicApi.Track("09876543210", "Song", "Other", "", OTHER)
+                .withVideoMetadata(VideoCatalog.OFFICIAL, 210);
+        MusicApi.Track competing = new MusicApi.Track("09876543210", "Song", "Artist", "", ARTIST)
+                .withVideoMetadata(VideoCatalog.OFFICIAL, 202);
+        assertEquals(VIDEO, VideoCatalog.matchingId(song, 200, java.util.Arrays.asList(live, otherArtist, verified), false));
+        assertEquals("", VideoCatalog.matchingId(song, 200, java.util.Arrays.asList(verified, competing), false));
+        assertEquals("", VideoCatalog.matchingId(song, 400, java.util.Collections.singletonList(verified), false));
+        JSONObject source = video(VIDEO, "OMV", ARTIST).getJSONObject("navigationEndpoint");
+        assertEquals(VideoCatalog.OFFICIAL, VideoCatalog.typeFor(VIDEO, source));
+        assertEquals("", VideoCatalog.typeFor(SONG, source));
+        assertEquals(210, VideoCatalog.durationSeconds(new JSONArray().put(object("text", "3:30"))));
+    }
+
     private static MusicApi.Track song() { return new MusicApi.Track(SONG, "Song", "Artist", "", ARTIST); }
 
     static VideoPairing declareFixture(MusicApi.Track song, String videoId, int offsetMs, int durationMs) throws Exception {

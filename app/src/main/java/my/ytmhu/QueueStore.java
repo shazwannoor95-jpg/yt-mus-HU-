@@ -132,6 +132,7 @@ final class QueueStore {
         JSONObject saved = new JSONObject().put("id", track.id).put("title", bounded(track.title))
                 .put("artist", bounded(track.artist)).put("art", artwork(track.artwork))
                 .put("explicit", track.explicit).put("rank", rank).put("credits", credits);
+        if (!track.videoType.isEmpty()) saved.put("videoType", track.videoType);
         if (track.album != null) {
             saved.put("album", bounded(track.album.name));
             if (MusicApi.AlbumCredit.isBrowseId(track.album.browseId)) saved.put("albumId", track.album.browseId);
@@ -153,7 +154,8 @@ final class QueueStore {
         MusicApi.AlbumCredit album = albumName.isEmpty() ? null : new MusicApi.AlbumCredit(albumName,
                 MusicApi.AlbumCredit.isBrowseId(albumId) ? albumId : "");
         return new MusicApi.Track(item.optString("id"), bounded(item.optString("title")),
-                bounded(item.optString("artist")), artwork(item.optString("art")), item.optBoolean("explicit"), credits, album);
+                bounded(item.optString("artist")), artwork(item.optString("art")), item.optBoolean("explicit"), credits, album)
+                .withVideoMetadata(item.optString("videoType"), 0);
     }
 
     private static String artwork(String input) {

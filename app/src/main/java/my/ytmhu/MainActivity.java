@@ -583,35 +583,35 @@ public final class MainActivity extends Activity {
         PlaybackService service = playback;
         MusicApi.Track song = service == null ? null : service.currentTrack();
         if (song == null || service.currentLocalVideo() != null) return;
-        if (account.isEmpty()) {
-            toast("A signed-in YouTube Music account is needed to check catalog pairs.");
+        String selectedAccount = account;
+        if (VideoCatalog.hasVideo(song.videoType) && song.id.matches("[A-Za-z0-9_-]{11}")) {
+            showCatalogVideo(service, song, selectedAccount, song.id);
             return;
         }
 
-        String selectedAccount = account;
-        String cookies = GoogleSignIn.cookies();
+        String cookies = selectedAccount.isEmpty() ? "" : GoogleSignIn.cookies();
+        int duration = service.duration() / 1000;
+        boolean hideExplicit = prefs.flag("hideExplicit", false);
         checkingCatalogVideo = true;
         toast("Checking for a catalog video…");
         network.execute(() -> {
             try {
-                api.setSession(cookies);
-                VideoPairing pairing = api.catalogVideo(song);
+                VideoPairing pairing = null;
+                if (!cookies.isEmpty()) {
+                    api.setSession(cookies);
+                    try {
+                        pairing = api.catalogVideo(song);
+                    } catch (java.io.IOException unavailablePair) {
+                        // A signed-out search can still identify a public video.
+                    }
+                }
+                MusicApi publicApi = new MusicApi(prefs);
+                String videoId = pairing == null ? publicApi.searchCatalogVideo(song, duration, hideExplicit) : pairing.videoId;
                 runOnUiThread(() -> {
                     checkingCatalogVideo = false;
                     if (!canShowCatalogVideo(service, song, selectedAccount)) return;
-                    if (pairing == null) {
-                        toast("YouTube Music did not return a verified video pair for this song.");
-                        return;
-                    }
-                    new AlertDialog.Builder(this)
-                            .setTitle("Catalog video found")
-                            .setMessage("Open the paired recording in YouTube Music.")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Open", (dialog, button) -> {
-                                if (canShowCatalogVideo(service, song, selectedAccount)) {
-                                    openLink(MusicApi.MUSIC + "/watch?v=" + pairing.videoId);
-                                }
-                            }).show();
+                    if (videoId.isEmpty()) toast("Couldn't identify a matching catalog video.");
+                    else showCatalogVideo(service, song, selectedAccount, videoId);
                 });
             } catch (Exception unavailable) {
                 runOnUiThread(() -> {
@@ -622,6 +622,18 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void showCatalogVideo(PlaybackService service, MusicApi.Track song, String selectedAccount, String videoId) {
+        new AlertDialog.Builder(this)
+                .setTitle("Catalog video found")
+                .setMessage("Open this recording in YouTube Music.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open", (dialog, button) -> {
+                    if (canShowCatalogVideo(service, song, selectedAccount)) {
+                        openLink(MusicApi.MUSIC + "/watch?v=" + videoId);
+                    }
+                }).show();
     }
 
     private boolean canShowCatalogVideo(PlaybackService service, MusicApi.Track song, String selectedAccount) {
@@ -2209,8 +2221,7 @@ public final class MainActivity extends Activity {
                 ? new MusicApi.AlbumCredit(albumTitle, id) : null;
         for (Browse.Card card : cards) {
             MusicApi.Track track = card.track;
-            tracks.add(track.album == null && album != null ? new MusicApi.Track(track.id, track.title, track.artist,
-                    track.artwork, track.explicit, track.artists, album) : track);
+            tracks.add(track.album == null && album != null ? track.withAlbum(album) : track);
         }
         if (!shelf.title.isEmpty()) heading(shelf.title);
         results.add(() -> chipRow(row -> {

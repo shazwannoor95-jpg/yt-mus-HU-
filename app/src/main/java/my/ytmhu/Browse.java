@@ -516,7 +516,8 @@ final class Browse {
         String video = child(endpoint, "watchEndpoint").optString("videoId");
         if (video.matches("[A-Za-z0-9_-]{11}")) {
             MusicApi.Track track = MusicApi.trackWithByline(video, label, art, MusicApi.explicit(renderer),
-                    array(child(renderer, "subtitle"), "runs"));
+                    array(child(renderer, "subtitle"), "runs"))
+                    .withVideoMetadata(VideoCatalog.typeFor(video, endpoint), 0);
             return new Card(label, subtitle, art, "", track);
         }
         String browseId = child(endpoint, "browseEndpoint").optString("browseId");
@@ -552,7 +553,8 @@ final class Browse {
         if (title.isEmpty()) return null;
         if (id.matches("[A-Za-z0-9_-]{11}")) {
             MusicApi.Track track = MusicApi.trackWithByline(id, title, art, MusicApi.explicit(tile),
-                    array(child(tile, "subtitle"), "runs"));
+                    array(child(tile, "subtitle"), "runs"))
+                    .withVideoMetadata(VideoCatalog.typeFor(id, nav), 0);
             return new Card(title, subtitle, art, "", track);
         }
         String browseId = child(nav, "browseEndpoint").optString("browseId");

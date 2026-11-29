@@ -245,6 +245,8 @@ final class MusicApi {
         final List<ArtistCredit> artists;
         final AlbumCredit album;
         final boolean explicit;
+        final String videoType;
+        final int videoSeconds;
 
         Track(String id, String title, String artist, String artwork, String artistId) {
             this(id, title, artist, artwork, artistId, false);
@@ -260,6 +262,13 @@ final class MusicApi {
         }
 
         Track(String id, String title, String artist, String artwork, boolean explicit, List<ArtistCredit> artists, AlbumCredit album) {
+            this(id, title, artist, artwork, explicit, artists, album, "", 0);
+        }
+
+        private Track(String id, String title, String artist, String artwork, boolean explicit,
+                      List<ArtistCredit> artists, AlbumCredit album, String videoType, int videoSeconds) {
+            this.videoType = VideoCatalog.hasVideo(videoType) ? videoType : "";
+            this.videoSeconds = Math.max(0, videoSeconds);
             this.id = id;
             this.title = title;
             this.artist = artist;
@@ -267,6 +276,15 @@ final class MusicApi {
             this.explicit = explicit;
             this.artists = java.util.Collections.unmodifiableList(new ArrayList<>(artists));
             this.album = album;
+        }
+
+        Track withVideoMetadata(String type, int seconds) {
+            if (videoType.equals(type) && videoSeconds == seconds) return this;
+            return new Track(id, title, artist, artwork, explicit, artists, album, type, seconds);
+        }
+
+        Track withAlbum(AlbumCredit value) {
+            return new Track(id, title, artist, artwork, explicit, artists, value, videoType, videoSeconds);
         }
     }
 
@@ -314,6 +332,13 @@ final class MusicApi {
         return VideoPairing.declared(web("next", body), song);
     }
 
+    String searchCatalogVideo(Track song, int songSeconds, boolean hideExplicit) throws Exception {
+        if (song.artists.isEmpty() || songSeconds <= 0) return "";
+        String query = song.title + " " + song.artists.get(0).name;
+        return VideoCatalog.matchingId(song, songSeconds,
+                parseSearch(search(query, "EgWKAQIQAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D")), hideExplicit);
+    }
+
     static Track detailsForRecording(Track track, JSONObject response) {
         JSONObject panel = find(response, "playlistPanelRenderer", 0);
         if (panel == null) return track;
@@ -328,7 +353,8 @@ final class MusicApi {
                         array(child(song, "shortBylineText"), "runs"), details.album);
             }
             return new Track(track.id, track.title, track.artist.isEmpty() ? details.artist : track.artist,
-                    track.artwork, track.explicit, details.artists.isEmpty() ? track.artists : details.artists, details.album);
+                    track.artwork, track.explicit, details.artists.isEmpty() ? track.artists : details.artists, details.album)
+                    .withVideoMetadata(track.videoType, track.videoSeconds);
         }
         return track;
     }
@@ -609,10 +635,19 @@ final class MusicApi {
         String name = title.optString("text").trim();
         if (!id.matches("[A-Za-z0-9_-]{11}") || name.isEmpty()) return null;
         Track track = trackWithByline(id, name, Browse.image(row.optJSONObject("thumbnail")), explicit(row), column(columns, 1));
-        if (track.album != null) return track;
-        Track extraColumn = trackWithByline(id, name, track.artwork, track.explicit, column(columns, 2));
-        return extraColumn.album == null ? track : new Track(id, name, track.artist, track.artwork, track.explicit,
-                track.artists, extraColumn.album);
+        if (track.album == null) {
+            Track extraColumn = trackWithByline(id, name, track.artwork, track.explicit, column(columns, 2));
+            if (extraColumn.album != null) track = track.withAlbum(extraColumn.album);
+        }
+        String type = VideoCatalog.typeFor(id, VideoCatalog.overlayNavigation(row),
+                child(title, "navigationEndpoint"), child(row, "navigationEndpoint"));
+        if (type.isEmpty()) return track;
+        int duration = VideoCatalog.durationSeconds(column(columns, 1));
+        if (duration == 0) {
+            JSONObject fixed = child(item(array(row, "fixedColumns"), 0), "musicResponsiveListItemFixedColumnRenderer");
+            duration = VideoCatalog.durationSeconds(array(child(fixed, "text"), "runs"));
+        }
+        return track.withVideoMetadata(type, duration);
     }
 
     static boolean explicit(JSONObject row) {

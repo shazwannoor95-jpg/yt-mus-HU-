@@ -168,6 +168,29 @@ public final class AdaptiveUiTest {
         }
     }
 
+    @Test @Config(sdk = 27, qualifiers = "w1024dp-h600dp-land-mdpi")
+    public void nowPlayingShowsSongAndVideoWithoutReplacingTheSong() {
+        Bundle state = new Bundle();
+        state.putString("page", "Account");
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).create(state).visible()) {
+            MainActivity activity = controller.get();
+            View root = activity.findViewById(android.R.id.content);
+            assertTrue(described(root, "Expand Now Playing").performClick());
+            layout(activity.getWindow().getDecorView(), 1024, 600);
+            View song = text(root, "Song");
+            View video = text(root, "Video");
+            assertNotNull(song);
+            assertNotNull(video);
+            assertTrue(song.isSelected());
+            assertTrue(video.getGlobalVisibleRect(new Rect()));
+            assertTrue(video.getHeight() >= 48);
+            assertTrue(video.performClick());
+            assertTrue(song.isSelected());
+            assertTrue(described(root, "Collapse Now Playing").performClick());
+            assertFalse(video.isShown());
+        }
+    }
+
     @Test public void artworkSizingHonorsTargetAndKeepsAspectRatio() {
         assertEquals(96, Artwork.requestSize(82, 256));
         assertEquals(128, Artwork.requestSize(400, 128));

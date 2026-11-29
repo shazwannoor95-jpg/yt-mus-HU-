@@ -528,3 +528,11 @@ Pinned ytm-rs `ytm.rs::paired_video` and `backend.rs::music_video` provide the r
 This checkpoint adds catalog discovery and an external handoff. In-app stream playback and position transfer still require a supported media source, and regular head-unit use needs a reliable OEM parked-state gate. The existing offscreen handoff is limited to shared clocks. The lookup does not change account authentication, the lyrics engine, video display policy or media playback implementation. Live paired responses and handoff are unverified in this environment.
 
 All 130 host regressions passed. REA, Craft Anything, AAPT and apksigner verified the 15,617,110-byte APK, API 27 minimum and the existing signing certificate. SHA-256 `2bfb6f056976b1ab08ba77c6a6387cd43a07b16e387dbcab3958f8db56d7a9ee`.
+
+## 0.4.52 Now Playing Song/Video selector
+
+The pinned Windows `ui/nowplaying.rs::song_video_switch` is the UI reference for the centered **Song** and **Video** controls and default Song selection. The Android host adds that selector above the existing Now Playing content. The lyrics engine and authentication were outside the edit. Android touch targets are 48 dp. The Video action opens the existing video choices on its supported runtime. If the display is unavailable, a single status toast appears and Song stays selected. On the permitted SDK emulator, the app can open a selected local MP4 in its existing in-app player, or look up the declared catalog counterpart and offer the official YouTube Music handoff. Catalog playback inside the APK is pending.
+
+The upstream installer inspection from REA and Craft Anything and the desktop runtime recordings remain the reference for the original. The in-app selector is a new UI entry point, with the existing local and catalog delivery behavior.
+
+131 host tests passed, including the API 27 selector visibility, minimum touch height and preservation of Song on an unavailable display. REA, Craft Anything, AAPT and apksigner confirmed the APK archive, API 27 and matching signer. APK is 15,617,790 bytes, SHA-256 `bcaa01d56787890d356b8c26fdc65bee986700022ae371a8491f154ae54cc197`. Physical-device verification is pending.

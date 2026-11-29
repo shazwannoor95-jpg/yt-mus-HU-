@@ -100,6 +100,7 @@ public final class MainActivity extends Activity {
     private boolean dictionaryInstalling;
     private LinearLayout browser;
     private NowPlayingView expanded;
+    private LinearLayout nowPlayingPanel;
     private boolean bound;
     private boolean refreshingAccount;
     private Future<?> pageTask;
@@ -272,7 +273,20 @@ public final class MainActivity extends Activity {
         expanded = new NowPlayingView(this, prefs, appearance, artwork, this::showSongMenu, this::closePlayer);
         expanded.setArtistAction(this::goToArtist);
         expanded.setVisibility(View.GONE);
-        stage.addView(expanded, new FrameLayout.LayoutParams(-1, -1));
+        nowPlayingPanel = column();
+        LinearLayout modes = new LinearLayout(this);
+        modes.setGravity(Gravity.CENTER);
+        Button songMode = button("Song", null);
+        songMode.setSelected(true);
+        songMode.setTextColor(appearance.window);
+        songMode.setBackground(shape(INK, 12));
+        modes.addView(songMode, spacedWidth(68, Viewport.TOUCH));
+        Button videoMode = button("Video", this::openVideoMode);
+        modes.addView(videoMode, spacedWidth(68, Viewport.TOUCH));
+        nowPlayingPanel.addView(modes, new LinearLayout.LayoutParams(-1, -2));
+        nowPlayingPanel.addView(expanded, new LinearLayout.LayoutParams(-1, 0, 1));
+        nowPlayingPanel.setVisibility(View.GONE);
+        stage.addView(nowPlayingPanel, new FrameLayout.LayoutParams(-1, -1));
         addMiniPlayer(stage);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         LinearLayout side = column();
@@ -543,6 +557,25 @@ public final class MainActivity extends Activity {
             addAction(popup, "Open local video", this::chooseLocalVideo);
         }
         popup.show();
+    }
+
+    private void openVideoMode() {
+        if (!DemoPlaybackPolicy.localPlaybackPermitted(this)) {
+            toast("Video playback is unavailable on this display.");
+            return;
+        }
+        if (playback == null || playback.currentTrack() == null) {
+            chooseLocalVideo();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Video")
+                .setItems(new String[]{"Find catalog video", "Open local video"}, (dialog, option) -> {
+                    if (option == 0) findCatalogVideo();
+                    else chooseLocalVideo();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void findCatalogVideo() {
@@ -2411,6 +2444,7 @@ public final class MainActivity extends Activity {
             expandedButton.setContentDescription("Collapse Now Playing");
         }
         browser.setVisibility(View.GONE);
+        nowPlayingPanel.setVisibility(View.VISIBLE);
         expanded.setVisibility(View.VISIBLE);
         expanded.show(playback, lyrics);
         syncLyricFrames();
@@ -2422,6 +2456,7 @@ public final class MainActivity extends Activity {
             expandedButton.setText(Icons.EXPAND);
             expandedButton.setContentDescription("Expand Now Playing");
         }
+        nowPlayingPanel.setVisibility(View.GONE);
         expanded.setVisibility(View.GONE);
         expanded.hideLyrics();
         browser.setVisibility(View.VISIBLE);

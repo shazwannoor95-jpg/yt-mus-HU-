@@ -27,6 +27,8 @@ public final class LocalAudioControlsTest {
         assertEquals(0.251f, PlaybackTuning.preampGain(0, -99), 0.001f);
         assertEquals(1.414f, PlaybackTuning.pitchFactor(1f, 6), 0.001f);
         assertEquals(1.25f, PlaybackTuning.pitchFactor(1.25f, 0), 0f);
+        assertEquals(-1, NativePeakLimiter.threshold(0));
+        assertEquals(-12, NativePeakLimiter.threshold(-99));
     }
 
     private static ByteBuffer pcm(int frames, int right) {

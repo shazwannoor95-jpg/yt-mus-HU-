@@ -354,6 +354,7 @@ public final class PlaybackService extends Service {
         if (prepared) {
             applyVolume(1f);
             tuning.applyEqualizer(player);
+            tuning.applyLocalLimiter(player, currentLocalVideo() != null);
             if (playing()) tuning.applySpeed(player);
         }
         publish(state, message);
@@ -867,7 +868,8 @@ public final class PlaybackService extends Service {
         if (!localOverlapAllowed || localOutput || currentLocalVideo() == null || index + 1 >= queue.size()
                 || !playing() || !prepared || fading || pendingSeek >= 0 || repeat != REPEAT_OFF
                 || sleepSelection() != SleepTimer.OFF || loopEnd() >= 0 || prefs.speed() != 1f
-                || prefs.flag("equalizer", false) || prefs.number("pitchOffset", 0) != 0) return -1;
+                || prefs.flag("equalizer", false) || prefs.number("pitchOffset", 0) != 0
+                || android.os.Build.VERSION.SDK_INT >= 28 && prefs.flag("localLimiter", false)) return -1;
         return index + 1;
     }
 
@@ -1080,6 +1082,7 @@ public final class PlaybackService extends Service {
     private void startPreparedPlayer() {
         applyVolume(1f);
         tuning.applyEqualizer(player);
+        tuning.applyLocalLimiter(player, currentLocalVideo() != null);
         tuning.applySpeed(player);
         player.setLooping(repeatsCurrent());
         player.start();

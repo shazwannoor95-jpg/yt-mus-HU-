@@ -1496,6 +1496,7 @@ public final class MainActivity extends Activity {
                 break;
             case "balance": case "normalization": case "equalizer": case "speed": case "speedEnabled": case "keepPitch": case "eqPreset":
             case "audioPreamp": case "pitchOffset":
+            case "localLimiter": case "localLimiterThreshold":
                 if (playback != null) playback.settingsChanged();
                 break;
             default:

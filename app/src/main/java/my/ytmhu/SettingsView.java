@@ -185,6 +185,11 @@ final class SettingsView extends LinearLayout {
                 new String[]{"Off", "Normal", "Quiet"}, new String[]{"off", "normal", "quiet"});
         range("Playback", "Sound", "Preamp", "Boost uses the headroom left by normalization.", "audioPreamp", 0, -12, 6, 1,
                 value -> (value > 0 ? "+" : "") + value + " dB");
+        if (NativePeakLimiter.supported()) {
+            toggle("Playback", "Sound", "Local peak limiter", "Uses the device’s dynamics effect for imported clips.", "localLimiter", false);
+            range("Playback", "Sound", "Local limiter threshold", null, "localLimiterThreshold", -1, -12, -1, 1,
+                    value -> value + " dBFS");
+        }
         range("Playback", "Sound", "Balance", "Adjust the left and right channels.", "balance", 0, -100, 100, 5,
                 value -> value == 0 ? "Centre" : value < 0 ? "L " + -value : "R " + value);
         toggle("Playback", "Equalizer", "Equalizer", "Use Android’s equalizer when the device supports it.", "equalizer", false);

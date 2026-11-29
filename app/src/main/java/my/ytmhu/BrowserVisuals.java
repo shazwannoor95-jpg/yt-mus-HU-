@@ -179,8 +179,9 @@ final class BrowserVisuals extends View {
                 * Math.max(0, Math.min(100, prefs.number("pulseStrength", 50))) / 100f : 0f;
         if ((motion || pulse) && (palette != null || previous != null)) {
             float seconds = lastFrame == 0 ? 0 : Math.min(100, now - lastFrame) / 1000f;
-            if (playing && motion) phase += seconds * themeSpeed * 0.17
-                    * Math.max(50, Math.min(200, prefs.number("browserBackgroundSpeed", 100))) / 100 * (1 + intensity);
+            if (playing) phase += seconds * themeSpeed * 0.17
+                    * Math.max(50, Math.min(200, prefs.number("browserBackgroundSpeed", 100))) / 100
+                    * (intensity + (motion ? 1 : 0));
             float mix = Math.min(1f, (now - artChanged) / 500f);
             if (previous != null && mix < 1f) drawPalette(canvas, previous, (1f - mix) * (1f + intensity));
             else previous = null;

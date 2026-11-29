@@ -9,6 +9,7 @@ final class PlaybackTuning {
     static final int[] BANDS = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
     private final AppSettings prefs;
     private Equalizer equalizer;
+    private final NativePeakLimiter limiter = new NativePeakLimiter();
     private boolean changedSpeed;
 
     PlaybackTuning(AppSettings prefs) {
@@ -67,6 +68,11 @@ final class PlaybackTuning {
         }
     }
 
+    void applyLocalLimiter(MediaPlayer player, boolean local) {
+        if (!local || !prefs.flag("localLimiter", false)) { limiter.release(); return; }
+        limiter.apply(player.getAudioSessionId(), prefs.number("localLimiterThreshold", -1));
+    }
+
     private int bandGain(int frequency) {
         int closest = nearestBand(frequency);
         switch (prefs.text("eqPreset", "custom")) {
@@ -88,6 +94,7 @@ final class PlaybackTuning {
     void release() {
         changedSpeed = false;
         releaseEqualizer();
+        limiter.release();
     }
 
     private void releaseEqualizer() {

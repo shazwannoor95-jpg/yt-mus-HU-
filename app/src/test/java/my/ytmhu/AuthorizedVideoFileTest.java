@@ -89,9 +89,35 @@ public final class AuthorizedVideoFileTest {
     }
 
     @Test public void overlapEnvelopeClampsToTheActualTransitionWindow() {
+        assertFalse(NativePeakLimiter.supported());
         assertEquals(0f, PlaybackService.localFadeGain(5000, 3000), 0f);
         assertEquals(0.5f, PlaybackService.localFadeGain(1500, 3000), 0f);
         assertEquals(1f, PlaybackService.localFadeGain(0, 3000), 0f);
+    }
+
+    @Test public void crossfadeKeepsTheOutgoingClockUntilHandoffAndSeekCancelsOverlap() throws Exception {
+        ReflectionHelpers.setStaticField(Build.class, "HARDWARE", "ranchu");
+        ReflectionHelpers.setStaticField(Build.class, "PRODUCT", "sdk_gphone_x86");
+        new AppSettings(RuntimeEnvironment.getApplication()).set("localTransition", "crossfade");
+        org.robolectric.android.controller.ServiceController<PlaybackService> controller =
+                Robolectric.buildService(PlaybackService.class).create();
+        PlaybackService service = controller.get();
+        try (AuthorizedVideoFile first = testFile(service, "First"); AuthorizedVideoFile second = testFile(service, "Second")) {
+            assertTrue(service.beginLocalVideos(Arrays.asList(first, second), true));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(6600));
+            Object candidate = ReflectionHelpers.getField(service, "localTransition");
+            assertNotNull(candidate);
+            MediaPlayer incoming = ReflectionHelpers.getField(candidate, "player");
+            assertTrue(incoming.isPlaying());
+            assertSame(first.track, service.currentTrack());
+            assertTrue(service.position() > 6000);
+            service.seekTo(1200);
+            assertEquals(ShadowMediaPlayer.State.END, shadowOf(incoming).getState());
+            assertSame(first.track, service.currentTrack());
+            assertEquals(1200, service.position());
+        } finally {
+            controller.destroy();
+        }
     }
 
     @Test public void preparedSuccessorIsCancelledOnPauseAndReusedAtCompletion() throws Exception {

@@ -268,6 +268,15 @@ final class SettingsView extends LinearLayout {
         toggle("Appearance", "Background", "Cover colours", "Tint Now Playing using the current album art.", "coverColors", true);
         toggle("Appearance", "Background", "Dim bright covers", "Reduce bright artwork behind lyrics and text.", "dimBright", true);
         range("Appearance", "Background", "Background brightness", null, "brightness", 100, 35, 130, 5, value -> value + "%");
+        toggle("Appearance", "Background", "Animate browser background", "Compatible themes move their cover colours during playback.",
+                "animatedBrowser", false);
+        range("Appearance", "Background", "Background animation speed", null, "browserBackgroundSpeed", 100, 50, 200, 10,
+                value -> value + "%");
+        toggle("Appearance", "Background", "Music pulse", "Use playback bass levels to move and brighten compatible backgrounds.",
+                "musicPulse", false);
+        range("Appearance", "Background", "Music pulse intensity", null, "pulseStrength", 50, 0, 100, 10, value -> value + "%");
+        toggle("Appearance", "Background", "Audio visualizer", "Show frequency bands from the current playback session on browse pages.",
+                "browserSpectrum", false);
         choice("Appearance", "Appearance", "Font", null, "font", "system",
                 new String[]{"System", "Inter", "DM Sans", "Figtree"}, new String[]{"system", "Inter", "DMSans", "Figtree"});
         choice("Appearance", "Display & Layout", "Layout density", "Changes card sizes and spacing.", "layoutDensity", "auto",

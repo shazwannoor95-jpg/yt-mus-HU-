@@ -331,6 +331,11 @@ public final class PlaybackService extends Service {
 
     boolean requiresSignIn() { return signInRequired; }
     boolean playing() { return state == PlaybackState.STATE_PLAYING; }
+    int visualizerAudioSession() {
+        if (!prepared || player == null || videoActive()) return 0;
+        try { return player.getAudioSessionId(); }
+        catch (IllegalStateException unavailable) { return 0; }
+    }
     boolean canPlay() { return !queue.isEmpty() && state != PlaybackState.STATE_BUFFERING; }
     boolean canSkip(int delta) { return adjacent(delta) >= 0; }
 

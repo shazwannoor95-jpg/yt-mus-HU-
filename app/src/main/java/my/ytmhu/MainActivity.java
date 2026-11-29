@@ -56,6 +56,7 @@ import java.util.concurrent.Future;
 public final class MainActivity extends Activity {
     private static final int SAVE_AUDIO = 21;
     private static final int OPEN_LOCAL_VIDEO = 22;
+    private static final int VISUALIZER_PERMISSION = 23;
     private static final int INK = 0xfff4eef4;
     private static final int MUTED = 0xffc6b8cc;
     private AppSettings prefs;
@@ -67,6 +68,7 @@ public final class MainActivity extends Activity {
     private long lastDisplayedSecond = -1;
     private int lastDisplayedDuration = -1;
     private FrostedBackdrop backdrop;
+    private BrowserVisuals browserVisuals;
     private LinearLayout musicSearchBar;
     private ImageView playerArtwork;
     private SeekBar inlineVolume;
@@ -260,6 +262,8 @@ public final class MainActivity extends Activity {
 
         FrameLayout stage = new FrameLayout(this);
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        browserVisuals = new BrowserVisuals(this, prefs, appearance);
+        stage.addView(browserVisuals, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout body = new LinearLayout(this);
         browser = body;
         stage.addView(body, new FrameLayout.LayoutParams(-1, -1));
@@ -854,6 +858,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onStop() {
+        browserVisuals.stop();
         if (localVideoDialog != null) localVideoDialog.dismiss();
         suggestions.clear();
         main.removeCallbacks(clock);
@@ -893,6 +898,7 @@ public final class MainActivity extends Activity {
         if (miniBackdrop != null) miniBackdrop.setProfile(profile);
         expanded.setProfile(profile);
         if (settingsView != null) settingsView.updatePerformance();
+        updateBrowserVisuals();
     }
 
     @Override public void onDestroy() {
@@ -1466,6 +1472,17 @@ public final class MainActivity extends Activity {
             case "performance":
                 performance.choose(prefs.text("performance", "AUTO"));
                 return;
+            case "browserSpectrum": case "musicPulse":
+                if (prefs.flag(key, false) && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, VISUALIZER_PERMISSION);
+                }
+                updateBrowserVisuals();
+                browserVisuals.invalidate();
+                break;
+            case "animatedBrowser": case "browserBackgroundSpeed": case "pulseStrength":
+                browserVisuals.invalidate();
+                break;
             case "lyricsSize": case "lyricsStyle": case "lyricsWeight": case "lyricOriginal":
             case "lyricSpacing": case "lyricColour": case "lyricCloud":
             case "lyricRoman": case "lyricRomanSize": case "lyricTranslation": case "lyricTranslationSize": case "lyricTarget": case "lyricHanLanguage":
@@ -1485,6 +1502,18 @@ public final class MainActivity extends Activity {
                 if (key.startsWith("eqBand") && playback != null) playback.settingsChanged();
                 else renderPlayer();
         }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != VISUALIZER_PERMISSION) return;
+        if (results.length == 0 || results[0] != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.set("browserSpectrum", false);
+            prefs.set("musicPulse", false);
+            toast("Audio visual effects are off.");
+            if (settingsView != null) showSettings();
+        }
+        updateBrowserVisuals();
     }
 
     private void settingsAction(String action) {
@@ -2288,6 +2317,7 @@ public final class MainActivity extends Activity {
         expanded.setVisibility(View.VISIBLE);
         expanded.show(playback, lyrics);
         syncLyricFrames();
+        updateBrowserVisuals();
     }
 
     private void closePlayer() {
@@ -2299,6 +2329,7 @@ public final class MainActivity extends Activity {
         expanded.hideLyrics();
         browser.setVisibility(View.VISIBLE);
         syncLyricFrames();
+        updateBrowserVisuals();
     }
 
     private SeekBar volumeSlider() {
@@ -2650,6 +2681,17 @@ public final class MainActivity extends Activity {
         syncLyricFrames();
         renderProgress();
         renderLoopMarkers();
+        updateBrowserVisuals();
+    }
+
+    private void updateBrowserVisuals() {
+        if (browserVisuals == null || performance == null || expanded == null) return;
+        boolean visible = bound && expanded.getVisibility() != View.VISIBLE
+                && (playback == null || playback.currentLocalVideo() == null);
+        boolean listening = visible && playback != null && playback.playing();
+        boolean wantsCapture = prefs.flag("musicPulse", false) || prefs.flag("browserSpectrum", false);
+        browserVisuals.update(visible, listening, performance.profile(),
+                listening && wantsCapture ? playback.visualizerAudioSession() : 0);
     }
 
     private void renderLoopMarkers() {
@@ -2668,6 +2710,7 @@ public final class MainActivity extends Activity {
         if (currentArtwork.equals(desired)) return;
         currentArtwork = desired;
         cancelPlayerArtwork.run();
+        browserVisuals.setArtwork(null);
         if (backdrop != null) backdrop.setAlbum(null);
         if (miniBackdrop != null) miniBackdrop.setAlbum(null);
         miniArtwork.setImageDrawable(null);
@@ -2682,6 +2725,7 @@ public final class MainActivity extends Activity {
             if (isDestroyed() || !desired.equals(currentArtwork)) return;
             if (playerArtwork != null) playerArtwork.setImageBitmap(bitmap);
             miniArtwork.setImageBitmap(bitmap);
+            browserVisuals.setArtwork(bitmap);
             if (tintArtwork && backdrop != null) backdrop.setAlbum(bitmap);
             if (tintArtwork && miniBackdrop != null) miniBackdrop.setAlbum(bitmap);
         });

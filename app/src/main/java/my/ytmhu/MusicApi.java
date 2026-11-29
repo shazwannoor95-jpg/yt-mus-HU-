@@ -307,6 +307,13 @@ final class MusicApi {
         return detailsForRecording(track, web("next", new JSONObject().put("videoId", track.id)));
     }
 
+    VideoPairing catalogVideo(Track song) throws Exception {
+        if (!song.id.matches("[A-Za-z0-9_-]{11}") || song.artists.isEmpty()) return null;
+        JSONObject body = new JSONObject().put("videoId", song.id)
+                .put("isAudioOnly", true).put("enablePersistentPlaylistPanel", true);
+        return VideoPairing.declared(web("next", body), song);
+    }
+
     static Track detailsForRecording(Track track, JSONObject response) {
         JSONObject panel = find(response, "playlistPanelRenderer", 0);
         if (panel == null) return track;

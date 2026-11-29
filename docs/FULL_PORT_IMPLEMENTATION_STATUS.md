@@ -520,3 +520,11 @@ The Windows Song/Video path runs through `backend.rs::music_video` and `ytm.rs::
 The two lyric diagnostics establish plain text without timestamps and line-synced text with follow paused by manual scrolling, respectively. No lyric timing or provider changes were made. Google authentication remains under the existing lock.
 
 Gradle passed 130 host tests, including the API 27 Home parser regression beyond 16 shelves, and the existing authentication and lyrics suites. REA, Craft Anything and AAPT verified the Android archive, version and API 27 minimum. The signer matches 0.4.49. APK size is 15,615,710 bytes with SHA-256 `973593611a1a4aba6edceaaf720de09eb8a8c91753eca2acc8342b8b12e18101`. The Home feed on the physical head unit remains unverified.
+
+## 0.4.51 Catalog video pair lookup
+
+Pinned ytm-rs `ytm.rs::paired_video` and `backend.rs::music_video` provide the request and counterpart reference. The Android Playback options menu now includes **Find catalog video** for a catalog track on a permitted non-automotive Android SDK emulator. It queries the existing YouTube Music session on demand, validates the declared official counterpart and timing with `VideoPairing`, and offers to open the exact video in YouTube Music. It drops results after a track or account change. Missing pairs, provider failures and cancellation leave the queue and playback alone. There is no search-based substitute when the provider doesn't return a verified pair.
+
+This checkpoint adds catalog discovery and an external handoff. In-app stream playback and position transfer still require a supported media source, and regular head-unit use needs a reliable OEM parked-state gate. The existing offscreen handoff is limited to shared clocks. The lookup does not change account authentication, the lyrics engine, video display policy or media playback implementation. Live paired responses and handoff are unverified in this environment.
+
+All 130 host regressions passed. REA, Craft Anything, AAPT and apksigner verified the 15,617,110-byte APK, API 27 minimum and the existing signing certificate. SHA-256 `2bfb6f056976b1ab08ba77c6a6387cd43a07b16e387dbcab3958f8db56d7a9ee`.

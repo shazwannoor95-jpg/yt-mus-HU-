@@ -95,6 +95,7 @@ public final class MainActivity extends Activity {
     private List<AuthorizedVideoFile> pendingLocalVideos;
     private LocalVideoDialog localVideoDialog;
     private boolean openingLocalVideo;
+    private boolean checkingCatalogVideo;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private boolean dictionaryInstalling;
     private LinearLayout browser;
@@ -536,9 +537,63 @@ public final class MainActivity extends Activity {
         addAction(popup, "Mini player", this::toggleMiniPlayer);
         addAction(popup, "Now Playing", this::toggleExpanded);
         if (DemoPlaybackPolicy.localPlaybackPermitted(this)) {
+            if (song != null && playback.currentLocalVideo() == null) {
+                addAction(popup, "Find catalog video", this::findCatalogVideo);
+            }
             addAction(popup, "Open local video", this::chooseLocalVideo);
         }
         popup.show();
+    }
+
+    private void findCatalogVideo() {
+        if (checkingCatalogVideo || !DemoPlaybackPolicy.localPlaybackPermitted(this)) return;
+        PlaybackService service = playback;
+        MusicApi.Track song = service == null ? null : service.currentTrack();
+        if (song == null || service.currentLocalVideo() != null) return;
+        if (account.isEmpty()) {
+            toast("A signed-in YouTube Music account is needed to check catalog pairs.");
+            return;
+        }
+
+        String selectedAccount = account;
+        String cookies = GoogleSignIn.cookies();
+        checkingCatalogVideo = true;
+        toast("Checking for a catalog video…");
+        network.execute(() -> {
+            try {
+                api.setSession(cookies);
+                VideoPairing pairing = api.catalogVideo(song);
+                runOnUiThread(() -> {
+                    checkingCatalogVideo = false;
+                    if (!canShowCatalogVideo(service, song, selectedAccount)) return;
+                    if (pairing == null) {
+                        toast("YouTube Music did not return a verified video pair for this song.");
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Catalog video found")
+                            .setMessage("Open the paired recording in YouTube Music.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Open", (dialog, button) -> {
+                                if (canShowCatalogVideo(service, song, selectedAccount)) {
+                                    openLink(MusicApi.MUSIC + "/watch?v=" + pairing.videoId);
+                                }
+                            }).show();
+                });
+            } catch (Exception unavailable) {
+                runOnUiThread(() -> {
+                    checkingCatalogVideo = false;
+                    if (canShowCatalogVideo(service, song, selectedAccount)) {
+                        toast("Couldn't check for a catalog video. Try again.");
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean canShowCatalogVideo(PlaybackService service, MusicApi.Track song, String selectedAccount) {
+        return !isFinishing() && !isDestroyed() && playback == service && service.currentTrack() == song
+                && selectedAccount.equals(account) && DemoPlaybackPolicy.localPlaybackPermitted(this);
     }
 
     private void chooseLocalVideo() {

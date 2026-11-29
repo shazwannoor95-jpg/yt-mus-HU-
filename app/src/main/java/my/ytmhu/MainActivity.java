@@ -95,7 +95,17 @@ public final class MainActivity extends Activity {
     private List<AuthorizedVideoFile> pendingLocalVideos;
     private LocalVideoDialog localVideoDialog;
     private boolean openingLocalVideo;
-    private boolean checkingCatalogVideo;
+    private boolean catalogPreferred, catalogRequested, catalogResumeAudio;
+    private MusicApi.Track catalogTrack;
+    private PlaybackService catalogAudio;
+    private CatalogVideoPlayer catalogPlayer;
+    private VideoPairing catalogPair;
+    private boolean catalogSameRecording;
+    private int catalogGeneration;
+    private java.util.concurrent.Future<?> catalogLookup;
+    private FrameLayout catalogStage;
+    private TextView catalogStatus;
+    private Button songMode, videoMode;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private boolean dictionaryInstalling;
     private LinearLayout browser;
@@ -226,6 +236,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             playback = null;
+            stopCatalogVideo(false, nowPlayingPanel.getVisibility() == View.VISIBLE);
             renderPlayer();
         }
     };
@@ -276,15 +287,19 @@ public final class MainActivity extends Activity {
         nowPlayingPanel = column();
         LinearLayout modes = new LinearLayout(this);
         modes.setGravity(Gravity.CENTER);
-        Button songMode = button("Song", null);
-        songMode.setSelected(true);
-        songMode.setTextColor(appearance.window);
-        songMode.setBackground(shape(INK, 12));
+        songMode = button("Song", () -> stopCatalogVideo(true, true));
         modes.addView(songMode, spacedWidth(68, Viewport.TOUCH));
-        Button videoMode = button("Video", this::openVideoMode);
+        videoMode = button("Video", this::openVideoMode);
         modes.addView(videoMode, spacedWidth(68, Viewport.TOUCH));
+        updateCatalogSelector();
         nowPlayingPanel.addView(modes, new LinearLayout.LayoutParams(-1, -2));
         nowPlayingPanel.addView(expanded, new LinearLayout.LayoutParams(-1, 0, 1));
+        catalogStage = new FrameLayout(this);
+        catalogStatus = label("Loading video…", viewport.songSp, INK);
+        catalogStatus.setGravity(Gravity.CENTER);
+        catalogStage.addView(catalogStatus, new FrameLayout.LayoutParams(-1, -1));
+        catalogStage.setVisibility(View.GONE);
+        nowPlayingPanel.addView(catalogStage, new LinearLayout.LayoutParams(-1, 0, 1));
         nowPlayingPanel.setVisibility(View.GONE);
         stage.addView(nowPlayingPanel, new FrameLayout.LayoutParams(-1, -1));
         addMiniPlayer(stage);
@@ -473,7 +488,7 @@ public final class MainActivity extends Activity {
         seek.setPadding(dp(8), 0, dp(8), 0);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                if (user && !seeking && playback != null) playback.seekTo(progress);
+                if (user && !seeking) seekCurrent(progress);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {
                 seeking = true;
@@ -481,7 +496,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 seeking = false;
-                if (playback != null) playback.seekTo(bar.getProgress());
+                seekCurrent(bar.getProgress());
                 renderProgress();
             }
         });
@@ -551,50 +566,63 @@ public final class MainActivity extends Activity {
         addAction(popup, "Mini player", this::toggleMiniPlayer);
         addAction(popup, "Now Playing", this::toggleExpanded);
         if (DemoPlaybackPolicy.localPlaybackPermitted(this)) {
-            if (song != null && playback.currentLocalVideo() == null) {
-                addAction(popup, "Find catalog video", this::findCatalogVideo);
-            }
             addAction(popup, "Open local video", this::chooseLocalVideo);
         }
         popup.show();
     }
 
     private void openVideoMode() {
+        if (catalogRequested) return;
         if (!DemoPlaybackPolicy.localPlaybackPermitted(this)) {
             toast("Video playback is unavailable on this display.");
             return;
         }
-        if (playback == null || playback.currentTrack() == null) {
-            chooseLocalVideo();
+        if (playback == null || playback.currentTrack() == null || playback.currentLocalVideo() != null) {
+            toast("Choose a catalog track before opening Video.");
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Video")
-                .setItems(new String[]{"Find catalog video", "Open local video"}, (dialog, option) -> {
-                    if (option == 0) findCatalogVideo();
-                    else chooseLocalVideo();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        catalogPreferred = catalogRequested = true;
+        expanded.setVisibility(View.GONE);
+        catalogStage.setVisibility(View.VISIBLE);
+        updateCatalogSelector();
+        renderPlayer();
     }
 
-    private void findCatalogVideo() {
-        if (checkingCatalogVideo || !DemoPlaybackPolicy.localPlaybackPermitted(this)) return;
+    private void updateCatalogSelector() {
+        songMode.setSelected(!catalogRequested);
+        videoMode.setSelected(catalogRequested);
+        for (Button mode : new Button[]{songMode, videoMode}) {
+            mode.setTextColor(mode.isSelected() ? appearance.window : INK);
+            mode.setBackground(shape(mode.isSelected() ? INK : appearance.control, 12));
+        }
+    }
+
+    private void updateCatalogTrack() {
+        if (!catalogRequested) return;
         PlaybackService service = playback;
         MusicApi.Track song = service == null ? null : service.currentTrack();
-        if (song == null || service.currentLocalVideo() != null) return;
-        String selectedAccount = account;
-        if (VideoCatalog.hasVideo(song.videoType) && song.id.matches("[A-Za-z0-9_-]{11}")) {
-            showCatalogVideo(service, song, selectedAccount, song.id);
+        if (song == null || service.currentLocalVideo() != null) {
+            stopCatalogVideo(true, true);
+            return;
+        }
+        if (song == catalogTrack) return;
+        if (catalogTrack != null && catalogTrack != song && catalogAudio == service) catalogResumeAudio = true;
+        discardCatalogPlayer();
+        catalogTrack = null;
+        boolean existingVideo = VideoCatalog.hasVideo(song.videoType) && song.id.matches("[A-Za-z0-9_-]{11}");
+        if (!existingVideo && service.buffering() && service.duration() <= 0) return;
+        catalogTrack = song;
+        int token = catalogGeneration;
+        if (existingVideo) {
+            startCatalogPlayer(service, song, song.id, null);
             return;
         }
 
+        String selectedAccount = account;
         String cookies = selectedAccount.isEmpty() ? "" : GoogleSignIn.cookies();
         int duration = service.duration() / 1000;
         boolean hideExplicit = prefs.flag("hideExplicit", false);
-        checkingCatalogVideo = true;
-        toast("Checking for a catalog video…");
-        network.execute(() -> {
+        catalogLookup = network.submit(() -> {
             try {
                 VideoPairing pairing = null;
                 if (!cookies.isEmpty()) {
@@ -602,43 +630,117 @@ public final class MainActivity extends Activity {
                     try {
                         pairing = api.catalogVideo(song);
                     } catch (java.io.IOException unavailablePair) {
-                        // A signed-out search can still identify a public video.
+                        // Public search can still identify a public video.
                     }
                 }
-                MusicApi publicApi = new MusicApi(prefs);
-                String videoId = pairing == null ? publicApi.searchCatalogVideo(song, duration, hideExplicit) : pairing.videoId;
+                VideoPairing result = pairing;
+                String videoId = pairing == null ? new MusicApi(prefs).searchCatalogVideo(song, duration, hideExplicit) : pairing.videoId;
                 runOnUiThread(() -> {
-                    checkingCatalogVideo = false;
-                    if (!canShowCatalogVideo(service, song, selectedAccount)) return;
-                    if (videoId.isEmpty()) toast("Couldn't identify a matching catalog video.");
-                    else showCatalogVideo(service, song, selectedAccount, videoId);
+                    if (!currentCatalogRequest(service, song, token)) return;
+                    if (!selectedAccount.equals(account)) {
+                        catalogUnavailable("The account changed while checking the video.");
+                        return;
+                    }
+                    if (videoId.isEmpty()) catalogUnavailable("Couldn't identify a matching catalog video.");
+                    else startCatalogPlayer(service, song, videoId, result);
                 });
             } catch (Exception unavailable) {
                 runOnUiThread(() -> {
-                    checkingCatalogVideo = false;
-                    if (canShowCatalogVideo(service, song, selectedAccount)) {
-                        toast("Couldn't check for a catalog video. Try again.");
-                    }
+                    if (currentCatalogRequest(service, song, token)) catalogUnavailable("Couldn't load the catalog video.");
                 });
             }
         });
     }
 
-    private void showCatalogVideo(PlaybackService service, MusicApi.Track song, String selectedAccount, String videoId) {
-        new AlertDialog.Builder(this)
-                .setTitle("Catalog video found")
-                .setMessage("Open this recording in YouTube Music.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Open", (dialog, button) -> {
-                    if (canShowCatalogVideo(service, song, selectedAccount)) {
-                        openLink(MusicApi.MUSIC + "/watch?v=" + videoId);
-                    }
-                }).show();
+    private boolean currentCatalogRequest(PlaybackService service, MusicApi.Track song, int token) {
+        return token == catalogGeneration && catalogRequested && !isFinishing() && !isDestroyed()
+                && playback == service && service.currentTrack() == song;
     }
 
-    private boolean canShowCatalogVideo(PlaybackService service, MusicApi.Track song, String selectedAccount) {
-        return !isFinishing() && !isDestroyed() && playback == service && service.currentTrack() == song
-                && selectedAccount.equals(account) && DemoPlaybackPolicy.localPlaybackPermitted(this);
+    private void startCatalogPlayer(PlaybackService service, MusicApi.Track song, String videoId, VideoPairing pairing) {
+        boolean replacing = catalogAudio == service;
+        int position = service.position();
+        boolean playNow = replacing ? catalogResumeAudio : service.playing() || service.buffering() || service.duration() <= 0;
+        catalogResumeAudio = playNow;
+        catalogAudio = service;
+        catalogSameRecording = song.id.equals(videoId);
+        catalogPair = pairing;
+        int start = catalogSameRecording ? position : pairing == null ? 0 : Math.max(0, pairing.videoPosition(position));
+        int token = catalogGeneration;
+        service.holdCatalogAudio();
+        try {
+            catalogPlayer = new CatalogVideoPlayer(this, videoId, start, playNow, new CatalogVideoPlayer.Listener() {
+                @Override public void updated() {
+                    if (currentCatalogRequest(service, song, token)) {
+                        renderCatalogStatus();
+                        renderProgress();
+                    }
+                }
+
+                @Override public void ended() {
+                    if (!currentCatalogRequest(service, song, token)) return;
+                    if (service.isRepeatOne()) {
+                        catalogPlayer.seekVideo(0);
+                        catalogPlayer.playVideo();
+                    } else if (service.canSkip(1)) {
+                        catalogResumeAudio = true;
+                        service.skip(1);
+                    } else renderPlayer();
+                }
+
+                @Override public void unavailable(String message) {
+                    if (currentCatalogRequest(service, song, token)) catalogUnavailable(message);
+                }
+            });
+            catalogStatus.setVisibility(View.GONE);
+            catalogStage.addView(catalogPlayer, new FrameLayout.LayoutParams(-1, -1));
+        } catch (java.io.IOException | RuntimeException unavailable) {
+            catalogUnavailable("The embedded video player is unavailable.");
+        }
+    }
+
+    private void discardCatalogPlayer() {
+        ++catalogGeneration;
+        if (catalogLookup != null) {
+            catalogLookup.cancel(true);
+            catalogLookup = null;
+        }
+        if (catalogPlayer != null) {
+            catalogStage.removeView(catalogPlayer);
+            catalogPlayer.dispose();
+            catalogPlayer = null;
+        }
+        catalogPair = null;
+        catalogSameRecording = false;
+        catalogStatus.setVisibility(View.VISIBLE);
+    }
+
+    private void stopCatalogVideo(boolean forgetMode, boolean restorePanel) {
+        if (forgetMode) catalogPreferred = false;
+        if (!catalogRequested) return;
+        catalogRequested = false;
+        PlaybackService audio = catalogAudio;
+        catalogAudio = null;
+        int position = -1;
+        if (audio != null && audio.currentTrack() == catalogTrack && catalogPlayer != null && catalogPlayer.ready()) {
+            if (catalogPlayer.hasPlaybackState()) {
+                if (catalogSameRecording) position = catalogPlayer.position();
+                else if (catalogPair != null) position = catalogPair.songPosition(catalogPlayer.position());
+                catalogResumeAudio = catalogPlayer.playing() || catalogPlayer.buffering();
+            }
+        }
+        discardCatalogPlayer();
+        catalogTrack = null;
+        catalogStage.setVisibility(View.GONE);
+        if (restorePanel) expanded.setVisibility(View.VISIBLE);
+        updateCatalogSelector();
+        if (audio != null) audio.releaseCatalogAudio(position, catalogResumeAudio);
+        renderPlayer();
+    }
+
+    private void catalogUnavailable(String message) {
+        stopCatalogVideo(true, true);
+        toast(message);
     }
 
     private void chooseLocalVideo() {
@@ -699,7 +801,7 @@ public final class MainActivity extends Activity {
         if (pendingLocalVideos == null || playback == null || !bound) return;
         List<AuthorizedVideoFile> files = pendingLocalVideos;
         pendingLocalVideos = null;
-        if (expanded.getVisibility() == View.VISIBLE) closePlayer();
+        if (nowPlayingPanel.getVisibility() == View.VISIBLE) closePlayer();
         miniPlayer.setVisibility(View.GONE);
         if (!playback.beginLocalVideos(files, performance.profile() == PerformancePolicy.Profile.HIGH_QUALITY)) {
             files.forEach(AuthorizedVideoFile::close);
@@ -913,7 +1015,7 @@ public final class MainActivity extends Activity {
     }
 
     private void toggleExpanded() {
-        if (expanded.getVisibility() == View.VISIBLE) closePlayer();
+        if (nowPlayingPanel.getVisibility() == View.VISIBLE) closePlayer();
         else openPlayer(false);
     }
 
@@ -935,19 +1037,31 @@ public final class MainActivity extends Activity {
         if (song != null) react(song, action, feedback);
     }
 
+    private void seekCurrent(int millis) {
+        if (catalogRequested) {
+            if (catalogPlayer != null) catalogPlayer.seekVideo(millis);
+        } else if (playback != null) playback.seekTo(millis);
+    }
+
+    private void toggleCurrentPlayback() {
+        if (catalogRequested) {
+            if (catalogPlayer != null) catalogPlayer.toggleVideo();
+        } else if (playback != null) playback.toggle();
+    }
+
     private void showSeek() {
-        if (playback == null || playback.duration() <= 0) return;
+        if (playback == null || currentDuration() <= 0) return;
         MusicApi.Track selected = playback.currentTrack();
         LinearLayout body = column();
         SeekBar slider = new SeekBar(this);
-        slider.setMax(playback.duration());
-        slider.setProgress(playback.position());
+        slider.setMax(currentDuration());
+        slider.setProgress(currentPosition());
         slider.setContentDescription("Track progress");
         body.setPadding(dp(12), dp(8), dp(12), dp(8));
         body.addView(slider, new LinearLayout.LayoutParams(-1, dp(48)));
         new AlertDialog.Builder(this).setTitle("Seek to position").setView(body).setNegativeButton("Cancel", null)
                 .setPositiveButton("Seek", (dialog, which) -> {
-                    if (playback != null && playback.currentTrack() == selected) playback.seekTo(slider.getProgress());
+                    if (playback != null && playback.currentTrack() == selected) seekCurrent(slider.getProgress());
                 }).show();
     }
 
@@ -956,6 +1070,11 @@ public final class MainActivity extends Activity {
         bound = bindService(new Intent(this, PlaybackService.class), connection, Context.BIND_AUTO_CREATE);
         main.post(clock);
         performance.start();
+    }
+
+    @Override public void onPause() {
+        stopCatalogVideo(false, nowPlayingPanel.getVisibility() == View.VISIBLE);
+        super.onPause();
     }
 
     @Override public void onStop() {
@@ -1003,6 +1122,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        stopCatalogVideo(false, false);
         if (pendingLocalVideos != null) pendingLocalVideos.forEach(AuthorizedVideoFile::close);
         suggestions.close();
         if (trackDetailsTask != null) trackDetailsTask.cancel(true);
@@ -1029,7 +1149,7 @@ public final class MainActivity extends Activity {
         state.putInt("browseRow", scroll.getFirstVisiblePosition());
         state.putInt("browseOffset", scroll.rowOffset());
         if (miniPlayer.getVisibility() == View.VISIBLE) state.putString("playerPanel", "mini");
-        else if (expanded.getVisibility() == View.VISIBLE) {
+        else if (nowPlayingPanel.getVisibility() == View.VISIBLE) {
             state.putString("playerPanel", expanded.lyricsVisible() ? "lyrics" : "queue");
         }
         if (pendingDownload != null) {
@@ -1055,7 +1175,7 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (miniPlayer.getVisibility() == View.VISIBLE) miniPlayer.setVisibility(View.GONE);
-        else if (expanded.getVisibility() == View.VISIBLE) closePlayer();
+        else if (nowPlayingPanel.getVisibility() == View.VISIBLE) closePlayer();
         else if (musicHistory.canMove(-1)) moveBrowseHistory(-1);
         else if (!"Home".equals(page)) {
             musicHistory.visit(null);
@@ -1834,7 +1954,7 @@ public final class MainActivity extends Activity {
                 return true;
             }
             if (playback != null && !(getCurrentFocus() instanceof EditText)) {
-                if (key == KeyEvent.KEYCODE_SPACE) { playback.toggle(); return true; }
+                if (key == KeyEvent.KEYCODE_SPACE) { toggleCurrentPlayback(); return true; }
                 if (event.isCtrlPressed() && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                     playback.skip(key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                     return true;
@@ -2427,7 +2547,9 @@ public final class MainActivity extends Activity {
     }
 
     private void playTracks(List<MusicApi.Track> tracks, int index) {
-        if (playback != null) playback.play(tracks, index);
+        if (playback == null) return;
+        playback.play(tracks, index);
+        if (catalogPreferred && nowPlayingPanel.getVisibility() != View.VISIBLE) openPlayer(false);
     }
 
     private ImageView cover(String url) {
@@ -2449,6 +2571,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openPlayer(boolean lyrics) {
+        if (lyrics) stopCatalogVideo(true, true);
         miniPlayer.setVisibility(View.GONE);
         if (expandedButton != null) {
             expandedButton.setText(Icons.COLLAPSE);
@@ -2456,13 +2579,17 @@ public final class MainActivity extends Activity {
         }
         browser.setVisibility(View.GONE);
         nowPlayingPanel.setVisibility(View.VISIBLE);
-        expanded.setVisibility(View.VISIBLE);
-        expanded.show(playback, lyrics);
+        if (!catalogRequested) {
+            expanded.setVisibility(View.VISIBLE);
+            expanded.show(playback, lyrics);
+            if (catalogPreferred && !lyrics) openVideoMode();
+        }
         syncLyricFrames();
         updateBrowserVisuals();
     }
 
     private void closePlayer() {
+        stopCatalogVideo(false, false);
         if (expandedButton != null) {
             expandedButton.setText(Icons.EXPAND);
             expandedButton.setContentDescription("Expand Now Playing");
@@ -2793,16 +2920,19 @@ public final class MainActivity extends Activity {
     }
 
     private void renderPlayer() {
+        updateCatalogTrack();
         nowPlaying.setText(playback == null ? "Now playing" : playback.title());
         nowPlaying.setContentDescription(nowPlaying.getText() + ", open Now Playing");
         updatePlayerArtwork();
-        playerStatus.setText(playback == null ? "" : playback.status());
+        if (catalogRequested) renderCatalogStatus();
+        else {
+            playerStatus.setText(playback == null ? "" : playback.status());
+            play.setEnabled(playback != null && playback.canPlay());
+            play.showPlaying(playback != null && playback.playing());
+        }
         previous.setEnabled(playback != null && playback.canSkip(-1));
         next.setEnabled(playback != null && playback.canSkip(1));
-        play.setEnabled(playback != null && playback.canPlay());
-        boolean playing = playback != null && playback.playing();
-        play.showPlaying(playing);
-        miniPlay.showPlaying(playing);
+        miniPlay.showPlaying(playback != null && playback.playing());
         miniPlay.setEnabled(play.isEnabled());
         MusicApi.Track song = playback == null ? null : playback.currentTrack();
         miniTitle.setText(song == null ? "Now playing" : song.title);
@@ -2827,6 +2957,19 @@ public final class MainActivity extends Activity {
         updateBrowserVisuals();
     }
 
+    private void renderCatalogStatus() {
+        if (catalogPlayer == null) {
+            playerStatus.setText("Loading video…");
+            play.setEnabled(false);
+            play.showPlaying(false);
+            return;
+        }
+        playerStatus.setText(catalogPlayer.buffering() ? "Loading video…"
+                : catalogPlayer.blocked() ? "Tap Play in the video" : "Video");
+        play.setEnabled(catalogPlayer.ready());
+        play.showPlaying(catalogPlayer.playing());
+    }
+
     private void updateBrowserVisuals() {
         if (browserVisuals == null || performance == null || expanded == null) return;
         boolean visible = bound && expanded.getVisibility() != View.VISIBLE
@@ -2838,7 +2981,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderLoopMarkers() {
-        boolean available = playback != null && playback.canSetLoop();
+        boolean available = !catalogRequested && playback != null && playback.canSetLoop();
         int start = available ? playback.loopStart() : -1;
         int end = available ? playback.loopEnd() : -1;
         String range = start < 0 ? "" : end < 0 ? ", loop start " + time(start)
@@ -2874,10 +3017,20 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private int currentDuration() {
+        if (catalogRequested) return catalogPlayer == null ? 0 : catalogPlayer.duration();
+        return playback == null ? 0 : playback.duration();
+    }
+
+    private int currentPosition() {
+        if (catalogRequested) return catalogPlayer == null ? 0 : catalogPlayer.position();
+        return playback == null ? 0 : playback.position();
+    }
+
     private void renderProgress() {
         if (seeking) return;
-        int duration = playback == null ? 0 : playback.duration();
-        int position = playback == null ? 0 : playback.position();
+        int duration = currentDuration();
+        int position = currentPosition();
         if (!miniSeeking && miniPlayer.getVisibility() == View.VISIBLE) {
             miniSeek.setEnabled(duration > 0);
             miniSeek.setMax(Math.max(1, duration));
@@ -2920,7 +3073,7 @@ public final class MainActivity extends Activity {
     private PlayPauseButton playButton(LinearLayout row, int target) {
         PlayPauseButton button = new PlayPauseButton(this);
         button.setTextColor(INK);
-        button.setOnClickListener(view -> { if (playback != null) playback.toggle(); });
+        button.setOnClickListener(view -> toggleCurrentPlayback());
         addTransport(row, button, target);
         return button;
     }

@@ -43,6 +43,8 @@ public final class VideoPairingTest {
         VideoPairing offset = VideoPairing.declared(response(SONG, pair(VIDEO, ARTIST, segments(0, 927))), song());
         assertNotNull(offset);
         assertEquals(10_927, offset.videoPosition(10_000));
+        assertEquals(10_000, offset.songPosition(10_927));
+        assertEquals(-1, offset.songPosition(926));
         assertFalse(offset.fitsSharedClock(24_000, 24_927));
     }
 

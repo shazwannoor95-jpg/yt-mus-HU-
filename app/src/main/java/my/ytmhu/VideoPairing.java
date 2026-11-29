@@ -111,6 +111,10 @@ final class VideoPairing {
         return songPosition < songStart || songPosition > songEnd ? -1 : videoStart + songPosition - songStart;
     }
 
+    int songPosition(int videoPosition) {
+        return videoPosition < videoStart || videoPosition > videoEnd ? -1 : songStart + videoPosition - videoStart;
+    }
+
     // The existing service can safely hand off only when both files use the same song clock.
     boolean fitsSongClock(int songMillis) {
         return songStart == 0 && videoStart == 0 && songMillis >= songEnd && songMillis - songEnd <= DURATION_SLACK;

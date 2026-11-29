@@ -169,6 +169,26 @@ public final class VideoHandoffTest {
         }
     }
 
+    @Test public void catalogPlayerHoldsAudioAndReturnsToTheSameRecording() throws Exception {
+        org.robolectric.android.controller.ServiceController<PlaybackService> controller =
+                Robolectric.buildService(PlaybackService.class).create();
+        try {
+            PlaybackService service = controller.get();
+            MediaPlayer song = installPlayingAudio(service);
+            service.holdCatalogAudio();
+            assertFalse(song.isPlaying());
+            service.toggle();
+            assertFalse(song.isPlaying());
+            service.releaseCatalogAudio(1800, true);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+            assertTrue(song.isPlaying());
+            assertTrue(service.position() >= 1800);
+            assertEquals(SONG_ID, service.currentTrack().id);
+        } finally {
+            controller.destroy();
+        }
+    }
+
     private static MediaPlayer installPlayingAudio(PlaybackService service) throws Exception {
         service.enqueue(fixtureSong(SONG_ID), false);
         field("index").setInt(service, 0);

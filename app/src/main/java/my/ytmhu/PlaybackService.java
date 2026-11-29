@@ -72,6 +72,7 @@ public final class PlaybackService extends Service {
     private PendingIntent stopCommand;
     private Future<?> request;
     private boolean prepared;
+    private boolean catalogAudioHeld;
     private int pendingSeek = -1;
     private int inFlightSeek = -1;
     private boolean signInRequired;
@@ -1052,7 +1053,25 @@ public final class PlaybackService extends Service {
         });
     }
 
+    void holdCatalogAudio() {
+        catalogAudioHeld = true;
+        if (playing()) pauseNow();
+    }
+
+    void releaseCatalogAudio(int position, boolean resumeAudio) {
+        if (!catalogAudioHeld) return;
+        catalogAudioHeld = false;
+        if (position >= 0 && prepared) seekTo(position);
+        if (resumeAudio) resume();
+    }
+
     private void resume() {
+        if (catalogAudioHeld) {
+            if (prepared && state != PlaybackState.STATE_PAUSED) {
+                publish(PlaybackState.STATE_PAUSED, queue.get(index).artist);
+            }
+            return;
+        }
         if (playing()) return;
         if (index < 0) {
             if (!queue.isEmpty()) playAt(0);

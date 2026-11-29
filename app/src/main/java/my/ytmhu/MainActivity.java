@@ -139,6 +139,7 @@ public final class MainActivity extends Activity {
         final Browse.CollectionHeader header;
         List<Browse.MoodGroup> genres = Collections.emptyList();
         String genreTitle = "";
+        String homeCursor = "";
         String filter = "";
         boolean loadingMore;
         final long loaded = android.os.SystemClock.uptimeMillis();
@@ -1218,6 +1219,35 @@ public final class MainActivity extends Activity {
         if (libraryPage) key += "\n" + selectedTab.name();
         final String destination = key;
         BrowsePage cached = pages.get(key);
+        if ("Home".equals(active) && cached != null && !continuation.isEmpty()
+                && continuation.equals(cached.homeCursor)) {
+            cached.loadingMore = true;
+            renderBrowsePage(destination, cached);
+            int remaining = Browse.MAX_HOME_SHELVES - cached.shelves.size();
+            pageTask = network.submit(() -> {
+                try {
+                    api.setSession(cookies);
+                    JSONObject response = api.browse(new JSONObject().put("continuation", continuation));
+                    List<Browse.Shelf> more = Browse.homeShelves(response, hideExplicit, remaining);
+                    String nextCursor = Browse.homeCursor(response);
+                    runOnUiThread(() -> {
+                        if (generation != current || isDestroyed()) return;
+                        cached.shelves.addAll(more);
+                        if (more.isEmpty() || more.size() >= remaining || nextCursor.equals(continuation)) {
+                            cached.homeCursor = "";
+                        } else cached.homeCursor = nextCursor;
+                        finishBrowsePage(destination, cached);
+                    });
+                } catch (Exception unavailable) {
+                    runOnUiThread(() -> {
+                        if (generation != current || isDestroyed()) return;
+                        finishBrowsePage(destination, cached);
+                        toast("Couldn't load more Home recommendations. Try again.");
+                    });
+                }
+            });
+            return;
+        }
         int continuationShelf = -1;
         if (!continuation.isEmpty() && cached != null && !cached.shelves.isEmpty()) {
             if (libraryPage) continuationShelf = 0;
@@ -1292,9 +1322,12 @@ public final class MainActivity extends Activity {
                         List<Browse.Shelf> library = new ArrayList<>(1);
                         library.add(Browse.libraryShelf(data, selectedTab, hideExplicit));
                         loaded = new BrowsePage(library, Collections.emptyList(), null);
+                    } else if ("Home".equals(active)) {
+                        loaded = new BrowsePage(Browse.homeShelves(data, hideExplicit, Browse.MAX_HOME_SHELVES),
+                                Browse.moods(data), null);
+                        if (loaded.shelves.size() < Browse.MAX_HOME_SHELVES) loaded.homeCursor = Browse.homeCursor(data);
                     } else {
-                        loaded = new BrowsePage(Browse.shelves(data, hideExplicit),
-                                "Home".equals(active) ? Browse.moods(data) : Collections.emptyList(), null);
+                        loaded = new BrowsePage(Browse.shelves(data, hideExplicit), Collections.emptyList(), null);
                         if ("Genres".equals(active)) loaded.genres = Browse.genreGroups(data);
                         else if ("Genre".equals(active)) loaded.genreTitle = Browse.genreTitle(data);
                     }
@@ -1779,6 +1812,14 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < content.shelves.size(); i++) {
             if (i == mainTracks) addCollectionTracks(content, i);
             else addShelf(content.shelves.get(i), content.shelfStart(i));
+        }
+        if ("Home".equals(page) && !content.homeCursor.isEmpty()) {
+            results.add(() -> {
+                Button more = button(content.loadingMore ? "Loading more…" : "Load more recommendations",
+                        () -> loadPage(false, content.homeCursor));
+                more.setEnabled(!content.loadingMore);
+                return more;
+            });
         }
     }
 

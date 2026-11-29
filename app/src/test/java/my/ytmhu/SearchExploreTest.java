@@ -106,6 +106,31 @@ public final class SearchExploreTest {
         assertTrue(Browse.genreGroups(new JSONObject()).isEmpty());
     }
 
+    @Test public void homeRetainsLaterShelvesAndReadsSectionContinuation() throws Exception {
+        JSONArray shelves = new JSONArray();
+        for (int i = 0; i < 20; i++) {
+            JSONObject album = new JSONObject().put("title", label("Album " + i))
+                    .put("navigationEndpoint", new JSONObject().put("browseEndpoint",
+                            new JSONObject().put("browseId", "MPREbAlbum" + i)));
+            JSONObject shelf = new JSONObject().put("title", label("Recommendation " + i))
+                    .put("contents", new JSONArray().put(new JSONObject().put("musicTwoRowItemRenderer", album)));
+            shelves.put(new JSONObject().put("musicCarouselShelfRenderer", shelf));
+        }
+        JSONObject sections = new JSONObject().put("contents", shelves)
+                .put("continuations", new JSONArray().put(new JSONObject().put("nextContinuationData",
+                        new JSONObject().put("continuation", "another-page"))));
+        JSONObject firstPage = new JSONObject().put("sectionListRenderer", sections);
+        JSONObject more = new JSONObject().put("continuationContents",
+                new JSONObject().put("sectionListContinuation", sections));
+        List<Browse.Shelf> home = Browse.homeShelves(firstPage, false, Browse.MAX_HOME_SHELVES);
+        assertEquals(20, home.size());
+        assertEquals("Recommendation 19", home.get(19).title);
+        assertEquals(16, Browse.shelves(firstPage).size());
+        assertEquals("another-page", Browse.homeCursor(firstPage));
+        assertEquals("another-page", Browse.homeCursor(more));
+        assertEquals(3, Browse.homeShelves(more, false, 3).size());
+    }
+
     private static JSONObject suggestions(JSONArray items) throws Exception {
         return new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("searchSuggestionsSectionRenderer",
                 new JSONObject().put("contents", items))));

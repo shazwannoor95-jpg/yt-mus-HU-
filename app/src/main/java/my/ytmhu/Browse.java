@@ -277,6 +277,29 @@ final class Browse {
         return sections == null ? new ArrayList<>() : parseShelves(array(sections, "contents"), hideExplicit, 40);
     }
 
+    static final int MAX_HOME_SHELVES = 64;
+
+    static List<Shelf> homeShelves(JSONObject page, boolean hideExplicit, int remaining) {
+        JSONObject sections = homeSections(page);
+        return parseShelves(array(sections, "contents"), hideExplicit, 40, remaining);
+    }
+
+    static String homeCursor(JSONObject page) {
+        JSONObject sections = homeSections(page);
+        return cursor(sections, array(sections, "contents"));
+    }
+
+    private static JSONObject homeSections(JSONObject page) {
+        JSONObject continuation = child(child(page, "continuationContents"), "sectionListContinuation");
+        if (continuation.length() > 0) return continuation;
+        JSONObject columns = child(child(page, "contents"), "singleColumnBrowseResultsRenderer");
+        JSONObject tab = child(item(array(columns, "tabs"), 0), "tabRenderer");
+        JSONObject sections = child(child(tab, "content"), "sectionListRenderer");
+        if (sections.length() > 0) return sections;
+        JSONObject fallback = find(page, "sectionListRenderer", 0);
+        return fallback == null ? new JSONObject() : fallback;
+    }
+
     static List<Shelf> collectionShelves(JSONObject page, boolean hideExplicit) {
         JSONObject columns = child(child(page, "contents"), "twoColumnBrowseResultsRenderer");
         JSONObject secondary = child(columns, "secondaryContents");
@@ -411,8 +434,12 @@ final class Browse {
     }
 
     private static List<Shelf> parseShelves(JSONArray rows, boolean hideExplicit, int listLimit) {
+        return parseShelves(rows, hideExplicit, listLimit, 16);
+    }
+
+    private static List<Shelf> parseShelves(JSONArray rows, boolean hideExplicit, int listLimit, int shelfLimit) {
         List<Shelf> out = new ArrayList<>();
-        for (int i = 0; i < rows.length() && out.size() < 16; i++) {
+        for (int i = 0; i < rows.length() && out.size() < shelfLimit; i++) {
             JSONObject row = item(rows, i);
             JSONObject top = row.optJSONObject("musicCardShelfRenderer");
             if (top != null) {
@@ -421,6 +448,7 @@ final class Browse {
                     out.add(new Shelf("Top result", java.util.Collections.singletonList(ranked), true));
                 }
             }
+            if (out.size() >= shelfLimit) break;
             JSONObject carousel = row.optJSONObject("musicCarouselShelfRenderer");
             JSONObject grid = row.optJSONObject("gridRenderer");
             JSONObject list = row.optJSONObject("musicPlaylistShelfRenderer");

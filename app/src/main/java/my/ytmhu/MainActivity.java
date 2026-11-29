@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
     private Artwork artwork;
     private PlaybackService playback;
     private MusicApi.Track pendingDownload;
-    private AuthorizedVideoFile pendingLocalVideo;
+    private List<AuthorizedVideoFile> pendingLocalVideos;
     private LocalVideoDialog localVideoDialog;
     private boolean openingLocalVideo;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
@@ -537,8 +537,9 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseLocalVideo() {
-        if (openingLocalVideo || pendingLocalVideo != null || localVideoDialog != null) return;
-        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4");
+        if (openingLocalVideo || pendingLocalVideos != null || localVideoDialog != null) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("video/mp4").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try {
             startActivityForResult(picker, OPEN_LOCAL_VIDEO);
         } catch (android.content.ActivityNotFoundException missing) {
@@ -546,25 +547,38 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void prepareLocalVideo(Uri uri) {
-        if (!DemoPlaybackPolicy.localPlaybackPermitted(this) || openingLocalVideo || pendingLocalVideo != null) return;
+    private void prepareLocalVideos(Intent selection) {
+        if (!DemoPlaybackPolicy.localPlaybackPermitted(this) || openingLocalVideo || pendingLocalVideos != null) return;
+        ClipData clips = selection.getClipData();
+        List<Uri> uris = new ArrayList<>();
+        if (clips != null) {
+            if (clips.getItemCount() > 2) { toast("Select up to two MP4 files."); return; }
+            for (int i = 0; i < clips.getItemCount(); i++) {
+                Uri uri = clips.getItemAt(i).getUri();
+                if (uri == null) return;
+                uris.add(uri);
+            }
+        } else if (selection.getData() != null) uris.add(selection.getData());
+        if (uris.isEmpty()) return;
         openingLocalVideo = true;
         PerformancePolicy.Profile profile = performance.profile();
         android.util.DisplayMetrics screen = getResources().getDisplayMetrics();
         int shortEdge = Math.min(screen.widthPixels, screen.heightPixels);
         toast("Preparing local video…");
         downloads.execute(() -> {
+            List<AuthorizedVideoFile> files = new ArrayList<>(uris.size());
             try {
-                AuthorizedVideoFile file = AuthorizedVideoFile.stage(getApplicationContext(), uri, profile, shortEdge);
+                for (Uri uri : uris) files.add(AuthorizedVideoFile.stage(getApplicationContext(), uri, profile, shortEdge));
                 runOnUiThread(() -> {
                     openingLocalVideo = false;
-                    if (isDestroyed() || isFinishing()) file.close();
+                    if (isDestroyed() || isFinishing()) files.forEach(AuthorizedVideoFile::close);
                     else {
-                        pendingLocalVideo = file;
+                        pendingLocalVideos = files;
                         openPendingLocalVideo();
                     }
                 });
             } catch (java.io.IOException unavailable) {
+                files.forEach(AuthorizedVideoFile::close);
                 runOnUiThread(() -> {
                     openingLocalVideo = false;
                     if (!isDestroyed()) toast(unavailable.getMessage());
@@ -574,17 +588,17 @@ public final class MainActivity extends Activity {
     }
 
     private void openPendingLocalVideo() {
-        if (pendingLocalVideo == null || playback == null || !bound) return;
-        AuthorizedVideoFile file = pendingLocalVideo;
-        pendingLocalVideo = null;
+        if (pendingLocalVideos == null || playback == null || !bound) return;
+        List<AuthorizedVideoFile> files = pendingLocalVideos;
+        pendingLocalVideos = null;
         if (expanded.getVisibility() == View.VISIBLE) closePlayer();
         miniPlayer.setVisibility(View.GONE);
-        if (!playback.beginLocalVideo(file)) {
-            file.close();
+        if (!playback.beginLocalVideos(files, performance.profile() == PerformancePolicy.Profile.HIGH_QUALITY)) {
+            files.forEach(AuthorizedVideoFile::close);
             toast("Local video is unavailable in this playback session.");
             return;
         }
-        localVideoDialog = new LocalVideoDialog(this, playback, file, downloads, performance::profile);
+        localVideoDialog = new LocalVideoDialog(this, playback, files.get(0), downloads, performance::profile);
         localVideoDialog.setOnDismissListener(dialog -> localVideoDialog = null);
         localVideoDialog.show();
     }
@@ -879,7 +893,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onDestroy() {
-        if (pendingLocalVideo != null) pendingLocalVideo.close();
+        if (pendingLocalVideos != null) pendingLocalVideos.forEach(AuthorizedVideoFile::close);
         suggestions.close();
         if (trackDetailsTask != null) trackDetailsTask.cancel(true);
         ++generation;
@@ -2485,7 +2499,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == OPEN_LOCAL_VIDEO) {
-            if (result == RESULT_OK && data != null && data.getData() != null) prepareLocalVideo(data.getData());
+            if (result == RESULT_OK && data != null) prepareLocalVideos(data);
             return;
         }
         if (request != SAVE_AUDIO) return;

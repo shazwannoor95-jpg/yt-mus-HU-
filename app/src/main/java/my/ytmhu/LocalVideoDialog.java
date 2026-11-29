@@ -24,12 +24,13 @@ import java.util.function.Supplier;
 /** Local video presentation inside regular Now Playing, using its existing playback service. */
 final class LocalVideoDialog extends Dialog implements TextureView.SurfaceTextureListener {
     private final PlaybackService service;
-    private final AuthorizedVideoFile file;
+    private final AuthorizedVideoFile firstFile;
+    private AuthorizedVideoFile file;
     private final Supplier<PerformancePolicy.Profile> profile;
     private final VideoAmbientLight ambient;
     private final FrameLayout stage;
     private final TextureView picture;
-    private final Button song, video, fit, full;
+    private final Button song, video, fit, full, previous, next;
     private final PlayPauseButton play;
     private final TextView poster, time;
     private final SeekBar seek;
@@ -49,6 +50,7 @@ final class LocalVideoDialog extends Dialog implements TextureView.SurfaceTextur
         super(context, android.R.style.Theme_Material_NoActionBar);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         this.service = service;
+        firstFile = file;
         this.file = file;
         this.profile = profile;
         ambient = new VideoAmbientLight(readback);
@@ -78,10 +80,12 @@ final class LocalVideoDialog extends Dialog implements TextureView.SurfaceTextur
         stage.addView(poster, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout transport = row(layout);
+        previous = button(transport, "Previous", () -> service.skip(-1));
         play = new PlayPauseButton(context);
         play.setTextColor(Color.WHITE);
         play.setOnClickListener(view -> service.toggle());
         transport.addView(play, new LinearLayout.LayoutParams(dp(56), dp(48)));
+        next = button(transport, "Next", () -> service.skip(1));
         seek = new SeekBar(context);
         seek.setContentDescription("Playback position");
         transport.addView(seek, new LinearLayout.LayoutParams(0, dp(48), 1));
@@ -132,7 +136,7 @@ final class LocalVideoDialog extends Dialog implements TextureView.SurfaceTextur
     @Override protected void onStop() {
         stage.removeCallbacks(tick);
         detachOutput();
-        service.finishLocalVideo(file);
+        service.finishLocalVideo(firstFile);
         super.onStop();
     }
 
@@ -156,6 +160,14 @@ final class LocalVideoDialog extends Dialog implements TextureView.SurfaceTextur
     }
 
     private void update() {
+        service.setLocalOverlapAllowed(profile.get() == PerformancePolicy.Profile.HIGH_QUALITY);
+        AuthorizedVideoFile currentFile = service.currentLocalVideo();
+        if (currentFile != null && file != currentFile) {
+            detachOutput();
+            file = currentFile;
+            feedback = "";
+            frame();
+        }
         boolean current = service.currentTrack() == file.track;
         int duration = current ? service.duration() : 0;
         if (attached && duration == 0) {
@@ -179,6 +191,8 @@ final class LocalVideoDialog extends Dialog implements TextureView.SurfaceTextur
         if (status.isEmpty()) status = "Local video";
         poster.setText(file.track.title + "\n" + file.height + "p · " + status);
         play.setEnabled(service.canPlay());
+        previous.setEnabled(service.canSkip(-1));
+        next.setEnabled(service.canSkip(1));
         play.showPlaying(service.playing());
         seek.setEnabled(duration > 0);
         if (!seeking) {

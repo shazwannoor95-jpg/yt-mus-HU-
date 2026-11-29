@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -68,7 +69,7 @@ public final class AuthorizedVideoFileTest {
             try (AuthorizedVideoFile file = constructor.newInstance(source, "Local clip", MediaFormat.createVideoFormat("video/avc", 320, 240))) {
                 ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(service, Uri.fromFile(source)),
                         new ShadowMediaPlayer.MediaInfo(8000, 25));
-                assertTrue(service.beginLocalVideo(file));
+                assertTrue(service.beginLocalVideos(Collections.singletonList(file), false));
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
                 MediaPlayer player = ReflectionHelpers.getField(service, "player");
                 assertSame(file.track, service.currentTrack());
@@ -85,5 +86,52 @@ public final class AuthorizedVideoFileTest {
         } finally {
             controller.destroy();
         }
+    }
+
+    @Test public void overlapEnvelopeClampsToTheActualTransitionWindow() {
+        assertEquals(0f, PlaybackService.localFadeGain(5000, 3000), 0f);
+        assertEquals(0.5f, PlaybackService.localFadeGain(1500, 3000), 0f);
+        assertEquals(1f, PlaybackService.localFadeGain(0, 3000), 0f);
+    }
+
+    @Test public void preparedSuccessorIsCancelledOnPauseAndReusedAtCompletion() throws Exception {
+        ReflectionHelpers.setStaticField(Build.class, "HARDWARE", "ranchu");
+        ReflectionHelpers.setStaticField(Build.class, "PRODUCT", "sdk_gphone_x86");
+        new AppSettings(RuntimeEnvironment.getApplication()).set("localTransition", "gapless");
+        org.robolectric.android.controller.ServiceController<PlaybackService> controller =
+                Robolectric.buildService(PlaybackService.class).create();
+        PlaybackService service = controller.get();
+        try (AuthorizedVideoFile first = testFile(service, "First"); AuthorizedVideoFile second = testFile(service, "Second")) {
+            assertTrue(service.beginLocalVideos(Arrays.asList(first, second), true));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+            Object candidate = ReflectionHelpers.getField(service, "localTransition");
+            assertNotNull(candidate);
+            MediaPlayer cancelled = ReflectionHelpers.getField(candidate, "player");
+            service.toggle();
+            assertNull(ReflectionHelpers.getField(service, "localTransition"));
+            assertEquals(ShadowMediaPlayer.State.END, shadowOf(cancelled).getState());
+            service.toggle();
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+            MediaPlayer outgoing = ReflectionHelpers.getField(service, "player");
+            Object prepared = ReflectionHelpers.getField(service, "localTransition");
+            assertNotNull(prepared);
+            MediaPlayer incoming = ReflectionHelpers.getField(prepared, "player");
+            shadowOf(outgoing).invokeCompletionListener();
+            assertSame(second.track, service.currentTrack());
+            assertSame(incoming, ReflectionHelpers.getField(service, "player"));
+            assertEquals(ShadowMediaPlayer.State.END, shadowOf(outgoing).getState());
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    private static AuthorizedVideoFile testFile(PlaybackService service, String title) throws Exception {
+        File source = File.createTempFile("authorized-video-", ".mp4", service.getCacheDir());
+        Constructor<AuthorizedVideoFile> constructor = AuthorizedVideoFile.class.getDeclaredConstructor(
+                File.class, String.class, MediaFormat.class);
+        constructor.setAccessible(true);
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(service, Uri.fromFile(source)),
+                new ShadowMediaPlayer.MediaInfo(8000, 25));
+        return constructor.newInstance(source, title, MediaFormat.createVideoFormat("video/avc", 320, 240));
     }
 }

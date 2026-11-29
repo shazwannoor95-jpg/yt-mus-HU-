@@ -171,6 +171,10 @@ final class SettingsView extends LinearLayout {
         toggle("Playback", "Playback", "Autoplay", "Play similar songs when the queue ends.", "autoplay", false);
         toggle("Playback", "Playback", "Hide explicit songs", "Hide songs marked E in supported lists and future queues.", "hideExplicit", false);
         toggle("Playback", "Playback", "Use YouTube’s Restricted Mode", "Ask YouTube to filter mature content from future browse requests.", "restricted", false);
+        choice("Playback", "Transitions", "Local audio transitions", "For imported clips in Song mode on High Quality devices.",
+                "localTransition", "off", new String[]{"Off", "Gapless", "Crossfade"}, new String[]{"off", "gapless", "crossfade"});
+        range("Playback", "Transitions", "Crossfade duration", "The transition can be shorter for short clips.",
+                "localFadeSeconds", 3, 1, 8, 1, value -> value + " s");
         toggle("Playback", "Sound", "Logarithmic volume", "Use a logarithmic range on the media volume slider.", "logVolume", false);
         toggle("Playback", "Sound", "Fade when pausing", "Fade out over 200 ms when you pause from the app.", "fadePause", false);
         choice("Playback", "Sound", "Volume normalization", "Attenuate loud tracks when YouTube provides loudness metadata.", "normalization", "off",

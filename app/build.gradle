@@ -10,8 +10,8 @@ android {
         applicationId 'my.ytmhu'
         minSdk 27
         targetSdk 32
-        versionCode 49
-        versionName '0.4.44'
+        versionCode 50
+        versionName '0.4.45'
         testInstrumentationRunner 'my.ytmhu.VideoFixtureInstrumentation'
     }
 

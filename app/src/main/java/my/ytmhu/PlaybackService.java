@@ -59,7 +59,10 @@ public final class PlaybackService extends Service {
     private MediaSession session;
     private MediaPlayer player;
     private VideoSwitch video;
-    private AuthorizedVideoFile localVideo;
+    private List<AuthorizedVideoFile> localVideos = Collections.emptyList();
+    private boolean localOverlapAllowed, localOutput;
+    private LocalTransition localTransition;
+    private int transitionFailure = -1;
     private java.util.Map<String, java.io.File> demoAudio = Collections.emptyMap();
     private boolean restoringSong;
     private AudioManager audio;
@@ -172,12 +175,15 @@ public final class PlaybackService extends Service {
     int queueIndex() { return index; }
     MusicApi.Track currentTrack() { return index >= 0 ? queue.get(index) : null; }
 
-    boolean beginLocalVideo(AuthorizedVideoFile file) {
-        if (destroyed || localVideo != null || !DemoPlaybackPolicy.localPlaybackPermitted(this)) return false;
+    boolean beginLocalVideos(List<AuthorizedVideoFile> files, boolean overlapAllowed) {
+        if (destroyed || !localVideos.isEmpty() || files.isEmpty() || files.size() > 2
+                || !DemoPlaybackPolicy.localPlaybackPermitted(this)) return false;
         writeQueueCheckpoint();
         clearSleepTimer();
-        localVideo = file;
-        queue = new ArrayList<>(Collections.singletonList(file.track));
+        localVideos = new ArrayList<>(files);
+        localOverlapAllowed = overlapAllowed;
+        queue = new ArrayList<>(files.size());
+        for (AuthorizedVideoFile file : files) queue.add(file.track);
         originalQueue = new ArrayList<>(queue);
         shuffle = false;
         repeat = REPEAT_OFF;
@@ -185,11 +191,26 @@ public final class PlaybackService extends Service {
         return true;
     }
 
+    AuthorizedVideoFile currentLocalVideo() {
+        MusicApi.Track track = currentTrack();
+        for (AuthorizedVideoFile file : localVideos) if (file.track == track) return file;
+        return null;
+    }
+
+    void setLocalOverlapAllowed(boolean allowed) {
+        if (localVideos.isEmpty() || localOverlapAllowed == allowed) return;
+        localOverlapAllowed = allowed;
+        reconcileLocalTransition();
+    }
+
     boolean setLocalVideoSurface(AuthorizedVideoFile file, Surface surface) {
-        if (destroyed || file != localVideo || currentTrack() != file.track || !prepared || player == null
+        if (destroyed || currentLocalVideo() != file || !prepared || player == null
                 || !DemoPlaybackPolicy.localPlaybackPermitted(this) || surface != null && !surface.isValid()) return false;
         try {
+            if (surface != null) cancelLocalTransition();
             player.setSurface(surface);
+            localOutput = surface != null;
+            reconcileLocalTransition();
             return true;
         } catch (IllegalArgumentException | IllegalStateException unavailable) {
             return false;
@@ -197,14 +218,18 @@ public final class PlaybackService extends Service {
     }
 
     void finishLocalVideo(AuthorizedVideoFile file) {
-        if (localVideo != file || destroyed) return;
+        if (!localVideos.contains(file) || destroyed) return;
         stopPlayback();
-        localVideo = null;
-        file.close();
+        closeLocalVideos();
         queue.clear();
         originalQueue.clear();
         restoreQueue();
         publish(state, message);
+    }
+
+    private void closeLocalVideos() {
+        for (AuthorizedVideoFile file : localVideos) file.close();
+        localVideos = Collections.emptyList();
     }
 
     void installDemoAudio(java.util.Map<String, java.io.File> inputs) {
@@ -719,8 +744,9 @@ public final class PlaybackService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist).build());
         session.setActive(true);
         publish(PlaybackState.STATE_BUFFERING, "Loading…");
-        if (localVideo != null && track == localVideo.track) {
-            java.io.File source = localVideo.file;
+        AuthorizedVideoFile document = currentLocalVideo();
+        if (document != null) {
+            java.io.File source = document.file;
             prepare(Collections.singletonList(new MusicApi.AudioSource(
                     android.net.Uri.fromFile(source).toString(), "", source.length(), 0)), 0, current);
             return;
@@ -810,8 +836,10 @@ public final class PlaybackService extends Service {
 
     private void trackCompleted(MediaPlayer done, int current) {
         if (done != player || generation != current) return;
-        if (localVideo != null && currentTrack() == localVideo.track) {
-            stopPlayback();
+        if (currentLocalVideo() != null) {
+            if (promoteLocalTransition()) return;
+            if (canSkip(1)) skip(1);
+            else stopPlayback();
             return;
         }
         if (sleepTimer.songEnd()) {
@@ -823,6 +851,168 @@ public final class PlaybackService extends Service {
         else if (repeat == REPEAT_ALL && (!prefs.flag("hideExplicit", false) || !queue.get(index).explicit)) select(index);
         else if (prefs.flag("autoplay", false)) continueWithRadio(current);
         else stopPlayback();
+    }
+
+    private int eligibleLocalSuccessor() {
+        if (!localOverlapAllowed || localOutput || currentLocalVideo() == null || index + 1 >= queue.size()
+                || !playing() || !prepared || fading || pendingSeek >= 0 || repeat != REPEAT_OFF
+                || sleepSelection() != SleepTimer.OFF || loopEnd() >= 0 || prefs.speed() != 1f
+                || prefs.flag("equalizer", false)) return -1;
+        return index + 1;
+    }
+
+    private void reconcileLocalTransition() {
+        int following = eligibleLocalSuccessor();
+        String mode = prefs.text("localTransition", "off");
+        boolean crossfade = "crossfade".equals(mode);
+        if (localTransition != null && (!matchesLocalSuccessor(localTransition, following)
+                || localTransition.crossfade != crossfade || !crossfade && !"gapless".equals(mode))) cancelLocalTransition();
+        if (following < 0 || transitionFailure == generation || localTransition != null
+                || !crossfade && !"gapless".equals(mode)) return;
+        MusicApi.Track nextTrack = queue.get(following);
+        AuthorizedVideoFile file = null;
+        for (AuthorizedVideoFile candidate : localVideos) if (candidate.track == nextTrack) file = candidate;
+        if (file == null) return;
+        LocalTransition next = new LocalTransition(following, nextTrack, generation, crossfade);
+        localTransition = next;
+        try {
+            next.player.setAudioAttributes(attributes);
+            next.player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            next.player.setDataSource(this, android.net.Uri.fromFile(file.file), Collections.singletonMap("User-Agent", ""));
+            next.player.setOnPreparedListener(ready -> finishLocalPreparation(next));
+            next.player.setOnErrorListener((broken, what, extra) -> {
+                if (localTransition == next) failLocalTransition();
+                return true;
+            });
+            main.postDelayed(next.timeout, 5000);
+            next.player.prepareAsync();
+        } catch (Exception unavailable) {
+            failLocalTransition();
+        }
+    }
+
+    private boolean matchesLocalSuccessor(LocalTransition next, int following) {
+        return following >= 0 && following == next.index && generation == next.generation && queue.get(following) == next.track;
+    }
+
+    private void finishLocalPreparation(LocalTransition next) {
+        if (localTransition != next) return;
+        main.removeCallbacks(next.timeout);
+        if (!matchesLocalSuccessor(next, eligibleLocalSuccessor())) {
+            cancelLocalTransition();
+            return;
+        }
+        next.ready = true;
+        if (next.crossfade) {
+            next.fadeMs = Math.min(Math.min(duration(), next.player.getDuration()) / 3,
+                    1000 * Math.max(1, Math.min(8, prefs.number("localFadeSeconds", 3))));
+            if (next.fadeMs >= 300) main.postDelayed(next.tick, Math.max(0, duration() - position() - next.fadeMs));
+        } else {
+            tuning.applyVolume(next.player, 0, 1f);
+            try {
+                player.setNextMediaPlayer(next.player);
+                next.linked = true;
+            } catch (RuntimeException unsupported) {
+                // The prepared player can still be started by the normal completion callback.
+            }
+        }
+    }
+
+    private void fadeLocalTransition(LocalTransition next) {
+        if (localTransition != next) return;
+        if (!matchesLocalSuccessor(next, eligibleLocalSuccessor())) {
+            cancelLocalTransition();
+            return;
+        }
+        int left = duration() - position();
+        if (left >= next.fadeMs) {
+            main.postDelayed(next.tick, Math.max(20, left - next.fadeMs));
+            return;
+        }
+        try {
+            if (!next.started) {
+                tuning.applyVolume(next.player, 0, 0f);
+                next.player.start();
+                next.started = true;
+            }
+            float incoming = localFadeGain(left, next.fadeMs);
+            tuning.applyVolume(next.player, 0, incoming);
+            applyVolume(1f - incoming);
+            if (left > 0) main.postDelayed(next.tick, Math.min(40, left));
+        } catch (RuntimeException unavailable) {
+            failLocalTransition();
+        }
+    }
+
+    static float localFadeGain(int remaining, int fadeMs) {
+        return Math.max(0f, Math.min(1f, 1f - remaining / (float) fadeMs));
+    }
+
+    private boolean promoteLocalTransition() {
+        LocalTransition next = localTransition;
+        if (next == null || !next.ready || !matchesLocalSuccessor(next, eligibleLocalSuccessor())) return false;
+        try {
+            tuning.applyVolume(next.player, 0, 1f);
+            if (!next.player.isPlaying()) next.player.start();
+        } catch (RuntimeException unavailable) {
+            failLocalTransition();
+            return false;
+        }
+        localTransition = null;
+        main.removeCallbacks(next.tick);
+        releasePlayer();
+        player = next.player;
+        prepared = true;
+        loudness = 0;
+        index = next.index;
+        int current = ++generation;
+        player.setOnCompletionListener(done -> trackCompleted(done, current));
+        player.setOnErrorListener((broken, what, extra) -> {
+            if (broken == player && generation == current) fail("Local audio decoder stopped.");
+            return true;
+        });
+        publishRestoredTrack();
+        publish(PlaybackState.STATE_PLAYING, currentTrack().artist);
+        return true;
+    }
+
+    private void failLocalTransition() {
+        transitionFailure = generation;
+        cancelLocalTransition();
+    }
+
+    private void cancelLocalTransition() {
+        LocalTransition next = localTransition;
+        if (next == null) return;
+        localTransition = null;
+        main.removeCallbacks(next.timeout);
+        main.removeCallbacks(next.tick);
+        try {
+            if (next.linked && player != null) player.setNextMediaPlayer(null);
+            if (next.started && prepared && player != null) applyVolume(1f);
+        } catch (RuntimeException unavailable) {
+            // The outgoing track may already have entered its terminal state.
+        } finally {
+            next.player.release();
+        }
+    }
+
+    private final class LocalTransition {
+        final MediaPlayer player = new MediaPlayer();
+        final int index, generation;
+        final MusicApi.Track track;
+        final boolean crossfade;
+        final Runnable timeout = () -> { if (localTransition == this) failLocalTransition(); };
+        final Runnable tick = () -> fadeLocalTransition(this);
+        int fadeMs;
+        boolean ready, linked, started;
+
+        LocalTransition(int index, MusicApi.Track track, int generation, boolean crossfade) {
+            this.index = index;
+            this.track = track;
+            this.generation = generation;
+            this.crossfade = crossfade;
+        }
     }
 
     private void continueWithRadio(int current) {
@@ -873,7 +1063,7 @@ public final class PlaybackService extends Service {
             return;
         }
         if (!restoringSong) startPreparedPlayer();
-        if (localVideo == null) reporter.play(currentTrack(), duration());
+        if (currentLocalVideo() == null) reporter.play(currentTrack(), duration());
         publish(PlaybackState.STATE_PLAYING, queue.get(index).artist);
     }
 
@@ -887,6 +1077,7 @@ public final class PlaybackService extends Service {
 
     private void pause() {
         if (!playing() || !prepared || fading) return;
+        if (localTransition != null) cancelLocalTransition();
         if (!prefs.flag("fadePause", false)) {
             pauseNow();
             return;
@@ -907,6 +1098,7 @@ public final class PlaybackService extends Service {
         fading = false;
         ++fade;
         if (!playing() || !prepared) return;
+        if (localTransition != null) cancelLocalTransition();
         reporter.pause();
         player.pause();
         audio.abandonAudioFocusRequest(focus);
@@ -956,6 +1148,7 @@ public final class PlaybackService extends Service {
         scheduleLoop();
         main.removeCallbacks(positionCheckpoint);
         if (playing()) main.postDelayed(positionCheckpoint, POSITION_CHECKPOINT_MS);
+        if (!localVideos.isEmpty()) reconcileLocalTransition();
         if (changed != null) changed.run();
     }
 
@@ -968,7 +1161,7 @@ public final class PlaybackService extends Service {
     };
 
     private void writeQueueCheckpoint() {
-        if (queueStore == null || localVideo != null) return;
+        if (queueStore == null || !localVideos.isEmpty()) return;
         try {
             queueStore.save(queue, originalQueue, index, position(), repeat, shuffle);
         } catch (IllegalStateException playerChanged) {
@@ -995,6 +1188,8 @@ public final class PlaybackService extends Service {
     }
 
     private void releasePlayer() {
+        if (localTransition != null) cancelLocalTransition();
+        localOutput = false;
         main.removeCallbacks(loopTick);
         if (videoActive()) player = video.song;
         discardVideo();
@@ -1017,7 +1212,7 @@ public final class PlaybackService extends Service {
         destroyed = true;
         network.shutdownNow();
         releasePlayer();
-        if (localVideo != null) localVideo.close();
+        closeLocalVideos();
         reporter.close();
         audio.abandonAudioFocusRequest(focus);
         session.release();

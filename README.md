@@ -7,6 +7,8 @@ from the same upstream revision.
 
 The [adaptive head-unit guide](docs/adaptive-head-unit.md) describes layout presets, artwork budgets, test coverage and the parked-device checklist.
 
+For the current signed build, pinned tool repositories and instructions for continuing in another Codex workspace, see the [Codex handoff](docs/CODEX_HANDOFF.md).
+
 ## Android preview
 
 Settings includes Account, Playback, Lyrics, Appearance, Connections, General,

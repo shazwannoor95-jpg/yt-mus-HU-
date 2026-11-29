@@ -34,6 +34,18 @@ State: **ACTIVE PERMANENT LOCK**. The user explicitly accepted the lyrics experi
 
 After activation, changes to protected lyrics code and behavior require explicit user approval. Protection covers provider order, discovery and matching, caching, LRC/TTML parsing, timestamp validation, timing and scroll, original/alternate rendering, theme lyric parameters, karaoke, all motion and fades, romanization and the bundled Japanese dictionary, translation and English defaults, lyrics preferences, storage, assets, dependencies and regression tests. In shared files protect lyrics-related methods, call sites and behavior. Keep video, theme, playback, refactoring and performance changes isolated from the lyrics path. Compare the protected scope against the accepted baseline and rerun unchanged lyrics regressions for every meaningful checkpoint. Record new lyrics issues and request explicit approval before changing protected behavior.
 
+## Rule 14 — Existing Working Functionality Protection
+
+State: **ACTIVE PERMANENT RULE**. Existing working and user-approved functionality is the protected baseline. Preserving it takes priority over additional feature parity.
+
+- Do not break, remove, replace, redesign or unnecessarily modify working functionality. Fix confirmed defects within their scope. Preserve approved UI, existing features and working defaults.
+- Prefer additive, isolated, backward-compatible changes. Modify shared components only when strictly necessary. Keep those changes minimal and verify existing callers and user workflows with regression checks.
+- Defer a feature that risks breaking the baseline until it can be introduced safely. Continue other independent work.
+- If a regression is detected, revert or correct only the responsible changes and preserve other valid completed work.
+- Verify this rule at every implementation checkpoint. Compare changed behavior and defaults with the working baseline, run relevant regression checks, and record any device or provider behavior that could not be verified.
+
+The Google authentication lock (Rule 0) and lyrics engine lock (Rule 12) remain absolute. Rule 14 grants no exception to either. Apply this rule in all future versions, sessions and development tasks. Continue the Mega Master Porting Program from the latest verified checkpoint and preserve completed work.
+
 ## Continuous checkpoint development
 
 Continue compatible parity work independently through meaningful, verified checkpoints. Preserve existing work, record the exact next unfinished task, and keep working on independent features when another feature requires unavailable hardware, authorization, or provider access. Revisit a known blocker when there is new evidence. Report each verification limit and obtain the required authorization for irreversible actions.

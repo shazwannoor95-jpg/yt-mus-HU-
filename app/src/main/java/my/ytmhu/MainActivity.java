@@ -564,11 +564,14 @@ public final class MainActivity extends Activity {
         PerformancePolicy.Profile profile = performance.profile();
         android.util.DisplayMetrics screen = getResources().getDisplayMetrics();
         int shortEdge = Math.min(screen.widthPixels, screen.heightPixels);
+        boolean skipSilence = prefs.flag("localSkipSilence", false);
+        int thresholdDb = prefs.number("localSilenceDb", -60);
         toast("Preparing local video…");
         downloads.execute(() -> {
             List<AuthorizedVideoFile> files = new ArrayList<>(uris.size());
             try {
-                for (Uri uri : uris) files.add(AuthorizedVideoFile.stage(getApplicationContext(), uri, profile, shortEdge));
+                for (Uri uri : uris) files.add(AuthorizedVideoFile.stage(getApplicationContext(), uri, profile,
+                        shortEdge, skipSilence, thresholdDb));
                 runOnUiThread(() -> {
                     openingLocalVideo = false;
                     if (isDestroyed() || isFinishing()) files.forEach(AuthorizedVideoFile::close);
@@ -1475,6 +1478,7 @@ public final class MainActivity extends Activity {
                 expanded.invalidateLyrics();
                 break;
             case "balance": case "normalization": case "equalizer": case "speed": case "speedEnabled": case "keepPitch": case "eqPreset":
+            case "audioPreamp": case "pitchOffset":
                 if (playback != null) playback.settingsChanged();
                 break;
             default:

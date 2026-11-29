@@ -19,23 +19,33 @@ final class PlaybackTuning {
         String normalize = prefs.text("normalization", "off");
         double reduction = "off".equals(normalize) || !Double.isFinite(loudness) ? 0 :
                 Math.max(0, loudness + ("quiet".equals(normalize) ? 6 : 0));
-        float gain = envelope * (float) Math.pow(10.0, -reduction / 20.0);
+        float gain = envelope * preampGain(reduction, prefs.number("audioPreamp", 0));
         float balance = prefs.number("balance", 0) / 100f;
         player.setVolume(gain * (1f - Math.max(balance, 0f)), gain * (1f + Math.min(balance, 0f)));
     }
 
+    static float preampGain(double reduction, int decibels) {
+        int preamp = Math.max(-12, Math.min(6, decibels));
+        return (float) Math.pow(10.0, Math.min(0, preamp - reduction) / 20.0);
+    }
+
     void applySpeed(MediaPlayer player) {
         boolean enabled = prefs.flag("speedEnabled", false);
-        if (!enabled && !changedSpeed) return;
+        int adjustment = prefs.number("pitchOffset", 0);
+        if (!enabled && adjustment == 0 && !changedSpeed) return;
         float speed = prefs.speed();
-        float pitch = prefs.flag("keepPitch", true) ? 1f : speed;
+        float pitch = pitchFactor(prefs.flag("keepPitch", true) ? 1f : speed, adjustment);
         try {
             player.setPlaybackParams(new PlaybackParams().allowDefaults()
                     .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT).setSpeed(speed).setPitch(pitch));
-            changedSpeed = enabled;
+            changedSpeed = enabled || adjustment != 0;
         } catch (RuntimeException unsupported) {
             // Older devices can lack a supported rate or stretch implementation.
         }
+    }
+
+    static float pitchFactor(float base, int semitones) {
+        return base * (float) Math.pow(2.0, Math.max(-6, Math.min(6, semitones)) / 12.0);
     }
 
     void applyEqualizer(MediaPlayer player) {

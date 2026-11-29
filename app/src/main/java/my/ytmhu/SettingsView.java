@@ -175,10 +175,16 @@ final class SettingsView extends LinearLayout {
                 "localTransition", "off", new String[]{"Off", "Gapless", "Crossfade"}, new String[]{"off", "gapless", "crossfade"});
         range("Playback", "Transitions", "Crossfade duration", "The transition can be shorter for short clips.",
                 "localFadeSeconds", 3, 1, 8, 1, value -> value + " s");
+        toggle("Playback", "Transitions", "Skip leading silence in local clips", "Checks the first 1.5 seconds of decoded audio on High Quality.",
+                "localSkipSilence", false);
+        range("Playback", "Transitions", "Local silence threshold", null, "localSilenceDb", -60, -70, -45, 5,
+                value -> value + " dBFS");
         toggle("Playback", "Sound", "Logarithmic volume", "Use a logarithmic range on the media volume slider.", "logVolume", false);
         toggle("Playback", "Sound", "Fade when pausing", "Fade out over 200 ms when you pause from the app.", "fadePause", false);
         choice("Playback", "Sound", "Volume normalization", "Attenuate loud tracks when YouTube provides loudness metadata.", "normalization", "off",
                 new String[]{"Off", "Normal", "Quiet"}, new String[]{"off", "normal", "quiet"});
+        range("Playback", "Sound", "Preamp", "Boost uses the headroom left by normalization.", "audioPreamp", 0, -12, 6, 1,
+                value -> (value > 0 ? "+" : "") + value + " dB");
         range("Playback", "Sound", "Balance", "Adjust the left and right channels.", "balance", 0, -100, 100, 5,
                 value -> value == 0 ? "Centre" : value < 0 ? "L " + -value : "R " + value);
         toggle("Playback", "Equalizer", "Equalizer", "Use Android’s equalizer when the device supports it.", "equalizer", false);
@@ -193,6 +199,8 @@ final class SettingsView extends LinearLayout {
         range("Playback", "Playback speed", "Speed", null, "speed", 100, 50, 200, 5,
                 value -> String.format(Locale.ROOT, "%.2f×", value / 100f));
         toggle("Playback", "Playback speed", "Keep the pitch", "Keep pitch when speed changes.", "keepPitch", true);
+        range("Playback", "Playback speed", "Pitch shift", "Adjust pitch in semitones on supported decoders.", "pitchOffset", 0,
+                -6, 6, 1, value -> (value > 0 ? "+" : "") + value + " st");
 
         choice("Lyrics", "Lyrics look", "Lyrics style", "Choose how lyric lines are laid out.", "lyricsStyle", "theme",
                 new String[]{"Theme default", "Classic"}, new String[]{"theme", "classic"});

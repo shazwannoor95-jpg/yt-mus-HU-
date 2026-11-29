@@ -803,6 +803,11 @@ public final class PlaybackService extends Service {
                     publish(PlaybackState.STATE_PAUSED, "Sleep timer ended");
                     return;
                 }
+                AuthorizedVideoFile document = currentLocalVideo();
+                if (document != null && document.leadingSilenceMs > 0 && resumeGeneration != current) {
+                    resumeGeneration = current;
+                    savedPosition = document.leadingSilenceMs;
+                }
                 if (resumeGeneration == current) {
                     int target = Math.min(savedPosition, Math.max(0, duration() - 500));
                     if (target > 0) {
@@ -857,7 +862,7 @@ public final class PlaybackService extends Service {
         if (!localOverlapAllowed || localOutput || currentLocalVideo() == null || index + 1 >= queue.size()
                 || !playing() || !prepared || fading || pendingSeek >= 0 || repeat != REPEAT_OFF
                 || sleepSelection() != SleepTimer.OFF || loopEnd() >= 0 || prefs.speed() != 1f
-                || prefs.flag("equalizer", false)) return -1;
+                || prefs.flag("equalizer", false) || prefs.number("pitchOffset", 0) != 0) return -1;
         return index + 1;
     }
 
@@ -872,7 +877,7 @@ public final class PlaybackService extends Service {
         MusicApi.Track nextTrack = queue.get(following);
         AuthorizedVideoFile file = null;
         for (AuthorizedVideoFile candidate : localVideos) if (candidate.track == nextTrack) file = candidate;
-        if (file == null) return;
+        if (file == null || file.leadingSilenceMs > 0) return;
         LocalTransition next = new LocalTransition(following, nextTrack, generation, crossfade);
         localTransition = next;
         try {

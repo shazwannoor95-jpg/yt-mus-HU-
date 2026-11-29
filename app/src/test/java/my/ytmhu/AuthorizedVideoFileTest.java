@@ -64,9 +64,9 @@ public final class AuthorizedVideoFileTest {
             PlaybackService service = controller.get();
             File source = File.createTempFile("authorized-video-", ".mp4", service.getCacheDir());
             Constructor<AuthorizedVideoFile> constructor = AuthorizedVideoFile.class.getDeclaredConstructor(
-                    File.class, String.class, MediaFormat.class);
+                    File.class, String.class, MediaFormat.class, int.class);
             constructor.setAccessible(true);
-            try (AuthorizedVideoFile file = constructor.newInstance(source, "Local clip", MediaFormat.createVideoFormat("video/avc", 320, 240))) {
+            try (AuthorizedVideoFile file = constructor.newInstance(source, "Local clip", MediaFormat.createVideoFormat("video/avc", 320, 240), 0)) {
                 ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(service, Uri.fromFile(source)),
                         new ShadowMediaPlayer.MediaInfo(8000, 25));
                 assertTrue(service.beginLocalVideos(Collections.singletonList(file), false));
@@ -128,10 +128,10 @@ public final class AuthorizedVideoFileTest {
     private static AuthorizedVideoFile testFile(PlaybackService service, String title) throws Exception {
         File source = File.createTempFile("authorized-video-", ".mp4", service.getCacheDir());
         Constructor<AuthorizedVideoFile> constructor = AuthorizedVideoFile.class.getDeclaredConstructor(
-                File.class, String.class, MediaFormat.class);
+                File.class, String.class, MediaFormat.class, int.class);
         constructor.setAccessible(true);
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(service, Uri.fromFile(source)),
                 new ShadowMediaPlayer.MediaInfo(8000, 25));
-        return constructor.newInstance(source, title, MediaFormat.createVideoFormat("video/avc", 320, 240));
+        return constructor.newInstance(source, title, MediaFormat.createVideoFormat("video/avc", 320, 240), 0);
     }
 }

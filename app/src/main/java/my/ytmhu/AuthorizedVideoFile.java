@@ -23,15 +23,18 @@ final class AuthorizedVideoFile implements AutoCloseable {
     final File file;
     final MusicApi.Track track;
     final int width, height;
+    final int leadingSilenceMs;
 
-    private AuthorizedVideoFile(File file, String label, MediaFormat video) {
+    private AuthorizedVideoFile(File file, String label, MediaFormat video, int leadingSilenceMs) {
         this.file = file;
         track = new MusicApi.Track("local-document", label, "Local video", "", "");
         width = video.getInteger(MediaFormat.KEY_WIDTH);
         height = video.getInteger(MediaFormat.KEY_HEIGHT);
+        this.leadingSilenceMs = leadingSilenceMs;
     }
 
-    static AuthorizedVideoFile stage(Context context, Uri uri, PerformancePolicy.Profile profile, int outputShortEdge)
+    static AuthorizedVideoFile stage(Context context, Uri uri, PerformancePolicy.Profile profile, int outputShortEdge,
+            boolean skipSilence, int thresholdDb)
             throws IOException {
         if (!DemoPlaybackPolicy.localPlaybackPermitted(context) || !"content".equals(uri.getScheme())) {
             throw new IOException("Local video requires the Android SDK emulator and file picker.");
@@ -46,7 +49,9 @@ final class AuthorizedVideoFile implements AutoCloseable {
                 copyMp4(input, output, MAX_BYTES);
             }
             MediaFormat video = validate(temp, profile, outputShortEdge);
-            AuthorizedVideoFile file = new AuthorizedVideoFile(temp, label(resolver, uri), video);
+            int silence = skipSilence && profile == PerformancePolicy.Profile.HIGH_QUALITY
+                    ? LocalSilenceScan.leadingMs(temp, thresholdDb) : 0;
+            AuthorizedVideoFile file = new AuthorizedVideoFile(temp, label(resolver, uri), video, silence);
             accepted = true;
             return file;
         } catch (RuntimeException unavailable) {
